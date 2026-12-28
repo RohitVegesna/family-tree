@@ -373,7 +373,7 @@ function renderDetails() {
   const connectionHeading = element('div', 'connections-heading');
   connectionHeading.append(element('h3', '', 'Connections'), element('span', 'small-count', String(connected.length)));
   container.append(connectionHeading);
-  if (!connected.length) container.append(element('p', 'empty-list', 'No connections yet. Add one to grow your tree.'));
+  if (!connected.length) container.append(element('p', 'empty-list', signedIn ? 'No connections yet. Add one to grow your tree.' : 'No connections yet.'));
   for (const relation of connected) {
     const otherId = relation.person1_id === member.id ? relation.person2_id : relation.person1_id;
     const other = members.find(person => person.id === otherId);
@@ -600,5 +600,9 @@ relationshipForm.elements.type.addEventListener('change', updateRelationshipLabe
 document.querySelectorAll('[data-close]').forEach(button => button.addEventListener('click', () => $(`#${button.dataset.close}`).close()));
 try { applyTheme(localStorage.getItem('family-tree-theme') === 'dark'); }
 catch (error) { console.warn('Could not load theme preference:', error); notify('Theme preference could not be loaded.'); }
-request('/api/session').then(session => setSignedIn(session.authenticated)).catch(error => notify(`Could not check sign-in status: ${error.message}`));
+request('/api/session').then(session => {
+  $('#access-label').textContent = session.hosted ? 'Public read-only access' : 'Local workspace';
+  $('#storage-label').textContent = session.hosted ? 'Stored in the cloud' : 'Stored locally on this device';
+  setSignedIn(session.authenticated);
+}).catch(error => notify(`Could not check sign-in status: ${error.message}`));
 refresh().catch(error => notify(`Could not load family tree: ${error.message}`));

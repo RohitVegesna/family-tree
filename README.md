@@ -18,7 +18,18 @@ Open http://localhost:3000. Stop the server with Ctrl+C. Set `PORT` before start
 
 Run admin setup once before starting the server; it creates an ignored local password hash in `data\admin-auth.json` and refuses to overwrite an existing setup. The only username is `admin`. The configured password can be changed by stopping the server and replacing that file through setup. Sessions expire after eight hours or a server restart.
 
-The SQLite database is stored in `data\family.sqlite` on this computer and is not committed to Git. Back up this file when the server is stopped to preserve your family data. Back up the admin configuration separately if you want to keep the same login. Visitors can read the entire tree and photos without signing in; only signed-in admins can change members or connections. The server listens only on localhost. This development-only login is not suitable for production, and anyone with access to this computer or database file may be able to read or change the data. Use a stronger password than a short numeric one if you need meaningful protection.
+The SQLite database is stored in `data\family.sqlite` on this computer and is not committed to Git. Back up this file when the server is stopped to preserve your family data. Back up the admin configuration separately if you want to keep the same login. Visitors can read the entire tree and photos without signing in; only signed-in admins can change members or connections. The local server listens only on localhost. Anyone with access to this computer or database file may be able to read or change the data.
+
+## Deploy to Vercel with Neon
+
+The hosted app uses a separate PostgreSQL database; the local SQLite database is not uploaded or changed. The new production database starts empty.
+
+1. In the Neon SQL editor, select the intended **production** branch and run the contents of [postgres-schema.sql](./postgres-schema.sql) once on the fresh database. Never run this against the local SQLite database.
+2. In Vercel, add `DATABASE_URL` with the Neon **pooled** connection string and `FAMILY_ADMIN_PASSWORD` with a unique, strong password of at least 12 characters. Mark both sensitive, use the Production environment, and never commit or share their values. The username is `admin`; the local admin password does not apply to production. If you use preview deployments, configure a separate Neon branch and credentials for Preview.
+3. Push the application code to GitHub and deploy using the Node preset and repository root. Vercel runs `vercel-build` to copy the graph library into the static assets. After changing environment variables, redeploy.
+4. Open the deployed site, sign in, and add your first person. Verify reads, edits, photos, and sign-out. Sessions are stored in PostgreSQL for eight hours and are shared across serverless instances. Changing the password does not immediately revoke existing sessions; delete the `sessions` table rows in Neon if immediate revocation is needed.
+
+**Privacy:** the hosted tree and all photos are publicly readable by anyone who can reach the site, without signing in. The login protects editing only. Use separate access protection if the family information should not be public. The hosted app uses HTTPS-only session cookies and locks admin sign-in temporarily after five failed attempts. Configure backups and monitor Neon/Vercel usage before relying on the service.
 
 ## Using the tree
 

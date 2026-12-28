@@ -3,8 +3,9 @@ import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { loadAdminAuth, verifyAdminPassword } from './admin-auth.js';
+import { sqliteStorage } from './storage.js';
 
 const root = dirname(fileURLToPath(import.meta.url));
 const today = () => new Date().toISOString();
@@ -63,14 +64,17 @@ export function createApp(databasePath = join(root, 'data', 'family.sqlite'), ad
       COMMIT;
     `);
   }
+  return createServerWithStorage(sqliteStorage(db), adminAuth);
+}
 
-  const listMembers = () => db.prepare(`
+export function createServerWithStorage(db, adminAuth, production = false) {
+  const listMembers = () => db.all(`
     SELECT id, name, birth_date, location, mothers_maiden_name, updated_at, gender, vital_status,
-      photo IS NOT NULL AS has_photo
-    FROM members ORDER BY name COLLATE NOCASE, id
-  `).all();
-  const listRelationships = () => db.prepare('SELECT * FROM relationships ORDER BY id').all();
-  const memberExists = id => Boolean(db.prepare('SELECT 1 FROM members WHERE id = ?').get(id));
+      CASE WHEN photo IS NOT NULL THEN 1 ELSE 0 END AS has_photo
+    FROM members ORDER BY LOWER(name), id
+  `);
+  const listRelationships = () => db.all('SELECT * FROM relationships ORDER BY id');
+  const memberExists = async (storage, id) => Boolean(await storage.get('SELECT 1 FROM members WHERE id = ?', id));
   const clean = value => typeof value === 'string' ? value.trim() : '';
   const validDate = value => {
     if (!value) return true;
@@ -99,14 +103,25 @@ export function createApp(databasePath = join(root, 'data', 'family.sqlite'), ad
   const sessions = new Map();
   const sessionLifetime = 8 * 60 * 60 * 1000;
   const sessionToken = req => (req.headers.cookie || '').split(';').map(part => part.trim()).find(part => part.startsWith('family_session='))?.slice('family_session='.length);
-  const authenticated = req => {
+  const tokenHash = token => createHash('sha256').update(token).digest('hex');
+  const authenticated = async req => {
     const token = sessionToken(req);
+    if (!token || !/^[a-f0-9]{64}$/.test(token)) return false;
+    if (production) return Boolean(await db.get('SELECT 1 FROM sessions WHERE token_hash = ? AND expires_at > ?', tokenHash(token), Date.now()));
     const expiry = sessions.get(token);
     if (!expiry) return false;
     if (expiry <= Date.now()) { sessions.delete(token); return false; }
     return true;
   };
   const readJson = async (req, limit) => {
+    let parsedBody;
+    try { parsedBody = req.body; } catch { throw fail(400, 'Invalid JSON.'); }
+    if (parsedBody !== undefined) {
+      const body = parsedBody;
+      if (!body || typeof body !== 'object' || Array.isArray(body)) throw fail(400, 'Invalid request.');
+      if (Buffer.byteLength(JSON.stringify(body)) > limit) throw fail(413, 'Request is too large.');
+      return body;
+    }
     const chunks = [];
     let size = 0;
     for await (const chunk of req) {
@@ -119,7 +134,7 @@ export function createApp(databasePath = join(root, 'data', 'family.sqlite'), ad
     if (!body || typeof body !== 'object' || Array.isArray(body)) throw fail(400, 'Invalid request.');
     return body;
   };
-  const validateMember = (body, existingId) => {
+  const validateMember = async (storage, body, existingId) => {
     const name = clean(body.name);
     const birthDate = clean(body.birth_date);
     const gender = clean(body.gender);
@@ -133,34 +148,34 @@ export function createApp(databasePath = join(root, 'data', 'family.sqlite'), ad
     const maiden = clean(body.mothers_maiden_name);
     if (location.length > 150 || maiden.length > 150) throw fail(400, 'Fields must be 150 characters or fewer.');
     if (gender !== 'female' && maiden) throw fail(400, "Mother's maiden name is only available for female members.");
-    const existing = existingId ? db.prepare('SELECT mothers_maiden_name, vital_status, photo, photo_type FROM members WHERE id = ?').get(existingId) : null;
+    const existing = existingId ? await storage.get('SELECT mothers_maiden_name, vital_status, photo, photo_type FROM members WHERE id = ?', existingId) : null;
     const savedMaiden = gender === 'female' ? maiden || null : existing?.mothers_maiden_name ?? null;
     const savedStatus = body.vital_status === undefined ? existing?.vital_status ?? null : status || null;
     const photo = body.photo === undefined ? { data: existing?.photo ?? null, type: existing?.photo_type ?? null } : validatePhoto(body.photo);
     return [name, birthDate || null, location || null, gender || null, savedMaiden, savedStatus, photo.data, photo.type];
   };
-  const validateRelationship = (body, existingId = null) => {
+  const validateRelationship = async (storage, body, existingId = null) => {
     let { type, person1_id: first, person2_id: second } = body;
     const date = clean(body.marriage_date);
     if (!['parent', 'marriage'].includes(type)) throw fail(400, 'Choose a valid relationship.');
-    if (!positiveId(first) || !positiveId(second) || first === second || !memberExists(first) || !memberExists(second)) {
+    if (!positiveId(first) || !positiveId(second) || first === second || !await memberExists(storage, first) || !await memberExists(storage, second)) {
       throw fail(400, 'Choose two different existing family members.');
     }
     if (type !== 'marriage' && date) throw fail(400, 'Marriage dates can only be added to marriages.');
     if (!validDate(date)) throw fail(400, 'Enter a valid marriage date.');
     if (type === 'marriage' && first > second) [first, second] = [second, first];
-    if (db.prepare('SELECT 1 FROM relationships WHERE type = ? AND person1_id = ? AND person2_id = ? AND id != ?').get(type, first, second, existingId || 0)) {
+    if (await storage.get('SELECT 1 FROM relationships WHERE type = ? AND person1_id = ? AND person2_id = ? AND id != ?', type, first, second, existingId || 0)) {
       throw fail(409, 'This relationship already exists.');
     }
     if (type === 'parent') {
-      const cycle = db.prepare(`
+      const cycle = await storage.get(`
         WITH RECURSIVE descendants(id) AS (
           SELECT person2_id FROM relationships WHERE type = 'parent' AND person1_id = ? AND id != ?
           UNION
           SELECT r.person2_id FROM relationships r JOIN descendants d ON r.person1_id = d.id
           WHERE r.type = 'parent' AND r.id != ?
         ) SELECT 1 FROM descendants WHERE id = ?
-      `).get(second, existingId || 0, existingId || 0, first);
+      `, second, existingId || 0, existingId || 0, first);
       if (cycle) throw fail(400, 'This parent relationship would create an ancestry cycle.');
     }
     return [type, first, second, type === 'marriage' ? date || null : null];
@@ -188,40 +203,62 @@ export function createApp(databasePath = join(root, 'data', 'family.sqlite'), ad
         return;
       }
       if (req.method === 'GET' && url.pathname === '/api/session') {
-        respond(200, { authenticated: authenticated(req) });
+        respond(200, { authenticated: await authenticated(req), hosted: production });
         return;
       }
       if (req.method === 'POST' && ['/api/login', '/api/logout'].includes(url.pathname)) {
-        if (req.headers.origin && req.headers.origin !== `http://${req.headers.host}`) throw fail(403, 'Requests must originate from this app.');
+        if (req.headers.origin && req.headers.origin !== `${production ? 'https' : 'http'}://${req.headers.host}`) throw fail(403, 'Requests must originate from this app.');
         if (!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type'] || '')) throw fail(415, 'Requests must use application/json.');
         const body = await readJson(req, 16384);
         if (url.pathname === '/api/login') {
           if (!adminAuth) throw fail(503, 'Admin login is not configured. Run the local admin setup first.');
-          if (typeof body.username !== 'string' || typeof body.password !== 'string' || body.password.length > 1024 ||
-              body.username !== 'admin' || !verifyAdminPassword(adminAuth, body.password)) throw fail(401, 'Incorrect username or password.');
+          if (typeof body.username !== 'string' || typeof body.password !== 'string' || body.password.length > 1024) throw fail(401, 'Incorrect username or password.');
+          let valid;
+          if (production) {
+            valid = await db.transaction(async storage => {
+              const now = Date.now();
+              const attempt = await storage.get('SELECT failures, locked_until FROM login_attempts WHERE id = 1');
+              if (attempt && Number(attempt.locked_until) > now) return null;
+              const ok = body.username === 'admin' && verifyAdminPassword(adminAuth, body.password);
+              const failures = ok ? 0 : (attempt && Number(attempt.locked_until) === 0 ? attempt.failures : 0) + 1;
+              const lockedUntil = failures >= 5 ? now + 600000 : 0;
+              await storage.run('INSERT INTO login_attempts (id, failures, locked_until) VALUES (1, ?, ?) ON CONFLICT (id) DO UPDATE SET failures = EXCLUDED.failures, locked_until = EXCLUDED.locked_until', failures, lockedUntil);
+              return ok;
+            });
+            if (valid === null) throw fail(429, 'Too many attempts. Try again later.');
+          } else valid = body.username === 'admin' && verifyAdminPassword(adminAuth, body.password);
+          if (!valid) throw fail(401, 'Incorrect username or password.');
           const previousToken = sessionToken(req);
-          if (previousToken) sessions.delete(previousToken);
           const token = randomBytes(32).toString('hex');
           const now = Date.now();
-          for (const [key, expiry] of sessions) if (expiry <= now) sessions.delete(key);
-          sessions.set(token, now + sessionLifetime);
-          res.setHeader('Set-Cookie', `family_session=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${sessionLifetime / 1000}`);
+          if (production) {
+            await db.run('DELETE FROM sessions WHERE expires_at <= ?', now);
+            if (previousToken && /^[a-f0-9]{64}$/.test(previousToken)) await db.run('DELETE FROM sessions WHERE token_hash = ?', tokenHash(previousToken));
+            await db.run('INSERT INTO sessions (token_hash, expires_at) VALUES (?, ?)', tokenHash(token), now + sessionLifetime);
+          } else {
+            if (previousToken) sessions.delete(previousToken);
+            for (const [key, expiry] of sessions) if (expiry <= now) sessions.delete(key);
+            sessions.set(token, now + sessionLifetime);
+          }
+          res.setHeader('Set-Cookie', `family_session=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${sessionLifetime / 1000}${production ? '; Secure' : ''}`);
         } else {
-          sessions.delete(sessionToken(req));
-          res.setHeader('Set-Cookie', 'family_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0');
+          const token = sessionToken(req);
+          if (production && token && /^[a-f0-9]{64}$/.test(token)) await db.run('DELETE FROM sessions WHERE token_hash = ?', tokenHash(token));
+          else sessions.delete(token);
+          res.setHeader('Set-Cookie', `family_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0${production ? '; Secure' : ''}`);
         }
         respond(200, { ok: true });
         return;
       }
       if (req.method === 'GET' && url.pathname === '/api/tree') {
-        respond(200, { members: listMembers(), relationships: listRelationships() });
+        respond(200, { members: await listMembers(), relationships: await listRelationships() });
         return;
       }
       const photoMatch = url.pathname.match(/^\/api\/members\/(\d+)\/photo$/);
       if (req.method === 'GET' && photoMatch) {
         const photoId = Number(photoMatch[1]);
         if (!positiveId(photoId)) throw fail(404, 'Photo not found.');
-        const photo = db.prepare('SELECT photo, photo_type FROM members WHERE id = ?').get(photoId);
+        const photo = await db.get('SELECT photo, photo_type FROM members WHERE id = ?', photoId);
         if (!photo?.photo) throw fail(404, 'Photo not found.');
         res.writeHead(200, { 'Content-Type': photo.photo_type, 'Content-Length': photo.photo.byteLength, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
         res.end(photo.photo);
@@ -229,8 +266,8 @@ export function createApp(databasePath = join(root, 'data', 'family.sqlite'), ad
       }
       const match = url.pathname.match(/^\/api\/(members|relationships)(?:\/(\d+))?$/);
       if (!match || !['POST', 'PUT', 'DELETE'].includes(req.method)) throw fail(404, 'Not found.');
-      if (req.headers.origin && req.headers.origin !== `http://${req.headers.host}`) throw fail(403, 'Requests must originate from this app.');
-      if (!authenticated(req)) throw fail(401, 'Sign in to make changes.');
+      if (req.headers.origin && req.headers.origin !== `${production ? 'https' : 'http'}://${req.headers.host}`) throw fail(403, 'Requests must originate from this app.');
+      if (!await authenticated(req)) throw fail(401, 'Sign in to make changes.');
       if (req.method !== 'DELETE' && !/^application\/json(?:\s*;|$)/i.test(req.headers['content-type'] || '')) {
         throw fail(415, 'Requests must use application/json.');
       }
@@ -238,58 +275,53 @@ export function createApp(databasePath = join(root, 'data', 'family.sqlite'), ad
       const id = rawId ? Number(rawId) : null;
       if ((req.method === 'POST' && id) || (req.method !== 'POST' && !positiveId(id))) throw fail(404, 'Not found.');
       const table = resource === 'members' ? 'members' : 'relationships';
-      if (id && !db.prepare(`SELECT 1 FROM ${table} WHERE id = ?`).get(id)) throw fail(404, 'Record not found.');
-      if (req.method === 'DELETE') {
-        db.prepare(`DELETE FROM ${table} WHERE id = ?`).run(id);
-        respond(200, { ok: true });
-        return;
-      }
       const maxBodyBytes = resource === 'members' ? Math.ceil(maxPhotoBytes / 3) * 4 + 16384 : 16384;
-      const body = await readJson(req, maxBodyBytes);
-      let savedId = id;
-      if (resource === 'members') {
-        const values = [...validateMember(body, id), today()];
-        if (id && body.connection !== undefined) throw fail(400, 'A connection can only be included when adding a member.');
-        if (id) db.prepare('UPDATE members SET name = ?, birth_date = ?, location = ?, gender = ?, mothers_maiden_name = ?, vital_status = ?, photo = ?, photo_type = ?, updated_at = ? WHERE id = ?').run(...values, id);
-        else {
-          db.exec('BEGIN');
-          try {
-            savedId = Number(db.prepare('INSERT INTO members (name, birth_date, location, gender, mothers_maiden_name, vital_status, photo, photo_type, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)').run(...values).lastInsertRowid);
+      const body = req.method === 'DELETE' ? null : await readJson(req, maxBodyBytes);
+      const savedId = await db.transaction(async storage => {
+        if (id && !await storage.get(`SELECT 1 FROM ${table} WHERE id = ?`, id)) throw fail(404, 'Record not found.');
+        if (req.method === 'DELETE') {
+          await storage.run(`DELETE FROM ${table} WHERE id = ?`, id);
+          return id;
+        }
+        let savedId = id;
+        if (resource === 'members') {
+          const values = [...await validateMember(storage, body, id), today()];
+          if (id && body.connection !== undefined) throw fail(400, 'A connection can only be included when adding a member.');
+          if (id) await storage.run('UPDATE members SET name = ?, birth_date = ?, location = ?, gender = ?, mothers_maiden_name = ?, vital_status = ?, photo = ?, photo_type = ?, updated_at = ? WHERE id = ?', ...values, id);
+          else {
+            savedId = Number((await storage.get('INSERT INTO members (name, birth_date, location, gender, mothers_maiden_name, vital_status, photo, photo_type, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id', ...values)).id);
             if (body.connection !== undefined) {
               const connection = body.connection;
               if (!connection || typeof connection !== 'object' || !['parent', 'child', 'marriage'].includes(connection.type)) {
                 throw fail(400, 'Choose a valid connection.');
               }
-              const relation = validateRelationship({
+              const relation = await validateRelationship(storage, {
                 type: connection.type === 'marriage' ? 'marriage' : 'parent',
                 person1_id: connection.type === 'parent' ? savedId : connection.person_id,
                 person2_id: connection.type === 'parent' ? connection.person_id : savedId,
                 marriage_date: connection.marriage_date
               });
-              db.prepare('INSERT INTO relationships (type, person1_id, person2_id, marriage_date) VALUES (?, ?, ?, ?)').run(...relation);
+              await storage.run('INSERT INTO relationships (type, person1_id, person2_id, marriage_date) VALUES (?, ?, ?, ?)', ...relation);
               if (connection.second_parent_id !== undefined) {
                 if (connection.type !== 'child' || connection.second_parent_id === connection.person_id) {
                   throw fail(400, 'Choose a different second parent for the child.');
                 }
-                const secondParent = validateRelationship({
+                const secondParent = await validateRelationship(storage, {
                   type: 'parent',
                   person1_id: connection.second_parent_id,
                   person2_id: savedId
                 });
-                db.prepare('INSERT INTO relationships (type, person1_id, person2_id, marriage_date) VALUES (?, ?, ?, ?)').run(...secondParent);
+                await storage.run('INSERT INTO relationships (type, person1_id, person2_id, marriage_date) VALUES (?, ?, ?, ?)', ...secondParent);
               }
             }
-            db.exec('COMMIT');
-          } catch (error) {
-            db.exec('ROLLBACK');
-            throw error;
           }
+        } else {
+          const values = await validateRelationship(storage, body, id);
+          if (id) await storage.run('UPDATE relationships SET type = ?, person1_id = ?, person2_id = ?, marriage_date = ? WHERE id = ?', ...values, id);
+          else savedId = Number((await storage.get('INSERT INTO relationships (type, person1_id, person2_id, marriage_date) VALUES (?, ?, ?, ?) RETURNING id', ...values)).id);
         }
-      } else {
-        const values = validateRelationship(body, id);
-        if (id) db.prepare('UPDATE relationships SET type = ?, person1_id = ?, person2_id = ?, marriage_date = ? WHERE id = ?').run(...values, id);
-        else savedId = Number(db.prepare('INSERT INTO relationships (type, person1_id, person2_id, marriage_date) VALUES (?, ?, ?, ?)').run(...values).lastInsertRowid);
-      }
+        return savedId;
+      });
       respond(id ? 200 : 201, { ok: true, id: savedId });
     } catch (error) {
       if (!error.status) console.error(error);
@@ -297,7 +329,7 @@ export function createApp(databasePath = join(root, 'data', 'family.sqlite'), ad
       else res.destroy();
     }
   });
-  server.on('close', () => db.close());
+  server.on('close', () => { void db.close(); });
   return server;
 }
 
