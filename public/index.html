@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f6f7f2">
+  <title>Our Family Tree</title>
+  <link rel="stylesheet" href="/styles.css">
+  <script defer src="/vis-network.min.js"></script>
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand"><span class="brand-mark" aria-hidden="true">✳</span><div><strong>Our Family Tree</strong><span>A place for your people</span></div></div>
+    <div class="topbar-actions">
+      <span class="private-badge"><span></span> Your private workspace</span>
+      <button class="icon-button theme-toggle" id="theme-toggle" type="button" aria-label="Switch to dark theme" title="Switch to dark theme">◐</button>
+      <button class="button secondary" id="auth-button" type="button">Sign in</button>
+      <button class="button primary" id="add-member" hidden><span class="plus">+</span> Add family member</button>
+    </div>
+  </header>
+  <main>
+    <div class="intro">
+      <div><div class="eyebrow"><span></span> YOUR FAMILY, CONNECTED</div><h1>Every family has a story<span>.</span></h1><p>Bring your family together, one connection at a time.</p></div>
+    </div>
+    <div class="workspace">
+      <section class="tree-card" aria-labelledby="tree-title">
+        <div class="card-header">
+          <div><div class="section-label">THE BIG PICTURE</div><h2 id="tree-title">Family tree <span id="member-count" class="count">0 people</span></h2><p>Explore the people and connections that make up your family.</p></div>
+          <button class="button secondary" id="add-relationship" hidden><span class="plus">+</span> Add connection</button>
+        </div>
+        <div class="tree-toolbar">
+          <label class="search-wrap"><span aria-hidden="true">⌕</span><input id="search" type="search" placeholder="Find a family member..." autocomplete="off" aria-label="Find a family member"></label>
+          <label class="depth-label" for="depth">Show <select id="depth"><option value="1">1 connection away</option><option value="2" selected>2 connections away</option><option value="3">3 connections away</option><option value="all">Everyone</option></select></label>
+          <button class="icon-button" id="zoom-out" title="Zoom out" aria-label="Zoom out">−</button>
+          <button class="icon-button" id="zoom-in" title="Zoom in" aria-label="Zoom in">+</button>
+          <button class="icon-button fit-button" id="fit" title="Fit graph to screen" aria-label="Fit graph to screen">⛶</button>
+        </div>
+        <div class="graph-shell">
+          <div id="network" role="application" aria-label="Interactive family relationship graph. Select a person from the list to view their details."></div>
+          <div class="graph-actions" id="graph-actions" hidden>
+            <button type="button" class="graph-add" id="graph-add" title="Add relative" aria-label="Add relative" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3"></circle><path d="M3 19v-1a6 6 0 0 1 12 0v1M18 8v6m-3-3h6"></path></svg></button>
+            <button type="button" class="graph-add" id="graph-connect" title="Link existing member" aria-label="Link existing member" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 13a4 4 0 0 0 6 0l3-3a4 4 0 0 0-6-6l-2 2m3 5a4 4 0 0 0-6 0l-3 3a4 4 0 0 0 6 6l2-2"></path></svg></button>
+            <button type="button" class="graph-add" id="graph-edit" title="Edit details" aria-label="Edit details" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l4-.8L19 8.2a2.1 2.1 0 0 0-3-3L5 16.2 4 20zm10.5-13.5l3 3"></path></svg></button>
+            <button type="button" class="graph-add" id="graph-view" title="View details" aria-label="View details"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12z"></path><circle cx="12" cy="12" r="3"></circle></svg></button>
+          </div>
+          <div class="graph-tip"><span>✥</span> Drag to explore <i></i> Scroll to zoom</div>
+        </div>
+        <div class="legend" aria-label="Graph legend">
+          <div class="legend-group" role="group" aria-label="People colors">
+            <strong>People</strong><span><i class="legend-male" aria-hidden="true"></i> Male</span><span><i class="legend-female" aria-hidden="true"></i> Female</span><span><i class="legend-other" aria-hidden="true"></i> Other / unspecified</span><span><i class="legend-deceased" aria-hidden="true"></i> Deceased</span><span><i class="legend-selected" aria-hidden="true"></i> Selected</span>
+          </div>
+          <div class="legend-group" role="group" aria-label="Connection lines">
+            <strong>Connections</strong><span><i class="legend-descendant" aria-hidden="true"></i> Descendants</span><span><i class="legend-parent" aria-hidden="true"></i> Parent & child</span><span><i class="legend-marriage" aria-hidden="true"></i> Marriage</span>
+          </div>
+        </div>
+        <div class="graph-footer"><span id="graph-summary"></span><span>Centered on <strong id="center-name"></strong></span></div>
+        <p id="layout-warning" class="layout-warning" hidden>Some marriages span generations, so those spouses cannot all share a row.</p>
+      </section>
+      <aside class="sidebar">
+        <section class="side-card people-card">
+          <div class="side-heading"><div><div class="section-label">YOUR PEOPLE</div><h2>Family members</h2></div><span id="list-count" class="small-count">0</span></div>
+          <p class="side-description">Select someone to see their details.</p>
+          <div id="people-list" class="people-list"></div>
+        </section>
+        <section class="side-card details-card" id="member-details" aria-live="polite" tabindex="-1">
+          <div class="section-label">A CLOSER LOOK</div><div id="details"></div>
+        </section>
+        <div class="side-note"><span>✿</span><p><strong>Made for memories.</strong><br>Your family story grows with every person you add.</p></div>
+      </aside>
+    </div>
+    <footer>Built for your family's story <span>✳</span> Stored locally on this device</footer>
+  </main>
+  <dialog id="login-dialog" aria-labelledby="login-title">
+    <form id="login-form">
+      <div class="dialog-heading"><h2 id="login-title">Admin sign in</h2><button type="button" class="close-button" data-close="login-dialog" aria-label="Close">×</button></div>
+      <p class="dialog-description">Sign in to make changes to the family tree.</p>
+      <label>Username<input name="username" autocomplete="username" required></label>
+      <label>Password<input name="password" type="password" autocomplete="current-password" required></label>
+      <p class="form-error" id="login-error" role="alert"></p>
+      <div class="dialog-actions"><button type="button" class="button secondary" data-close="login-dialog">Cancel</button><button class="button primary" type="submit">Sign in</button></div>
+    </form>
+  </dialog>
+  <dialog id="photo-dialog" aria-labelledby="photo-dialog-title">
+    <div class="dialog-heading"><h2 id="photo-dialog-title"></h2><button type="button" class="close-button" data-close="photo-dialog" aria-label="Close photo">×</button></div>
+    <img id="photo-dialog-image" class="photo-dialog-image" alt="">
+  </dialog>
+  <dialog id="member-dialog">
+    <form id="member-form">
+      <div class="dialog-heading"><div><div class="section-label">YOUR PEOPLE</div><h2 id="member-dialog-title">Add a family member</h2></div><button type="button" class="close-button" data-close="member-dialog" aria-label="Close">×</button></div>
+      <p class="dialog-description">A little information goes a long way in telling their story.</p>
+      <input type="hidden" name="id">
+      <label id="relative-type-label" hidden>Connection to <strong id="relative-name"></strong><select name="relative_type" disabled><option value="child">Child</option><option value="parent">Parent</option><option value="marriage">Spouse</option></select></label>
+      <label id="second-parent-label" hidden>Other parent <span class="optional">Optional</span><select name="second_parent_id" disabled></select></label>
+      <label id="relative-marriage-date-label" hidden>Marriage date <span class="optional">Optional</span><input name="relative_marriage_date" type="date" disabled></label>
+      <label>Full name <span class="required">*</span><input name="name" required maxlength="150" placeholder="e.g. Rohit Kumar Vegesna"></label>
+      <label>Profile photo <span class="optional">Optional · JPEG, PNG or WebP, up to 2 MB</span><input name="photo_file" type="file" accept="image/jpeg,image/png,image/webp"></label>
+      <label class="photo-remove" id="photo-remove-label" hidden><input name="remove_photo" type="checkbox"> Remove current photo</label>
+      <label>Gender <span class="optional">Optional</span><select name="gender"><option value="">Not specified</option><option value="female">Female</option><option value="male">Male</option><option value="other">Other</option></select></label>
+      <label>Life status <span class="optional">Optional</span><select name="vital_status"><option value="">Unknown</option><option value="alive">Alive</option><option value="deceased">Deceased</option></select></label>
+      <label>Date of birth <span class="optional">Optional</span><input name="birth_date" type="date"></label>
+      <label>Place they live <span class="optional">Optional</span><input name="location" maxlength="150" placeholder="City, country"></label>
+      <label id="maiden-name-label" hidden>Mother's maiden name <span class="optional">Optional</span><input name="mothers_maiden_name" maxlength="150" placeholder="Their mother's name before marriage" disabled></label>
+      <p class="form-error" id="member-error" role="alert"></p>
+      <div class="dialog-actions"><button type="button" class="button secondary" data-close="member-dialog">Cancel</button><button class="button primary" type="submit">Save member</button></div>
+    </form>
+  </dialog>
+  <dialog id="relationship-dialog">
+    <form id="relationship-form">
+      <div class="dialog-heading"><div><div class="section-label">FAMILY CONNECTIONS</div><h2 id="relationship-dialog-title">Add a connection</h2></div><button type="button" class="close-button" data-close="relationship-dialog" aria-label="Close">×</button></div>
+      <p class="dialog-description">Connect two family members to grow your tree.</p>
+      <input type="hidden" name="id">
+      <label>Relationship<select name="type"><option value="parent">Parent and child</option><option value="marriage">Marriage</option></select></label>
+      <label id="person1-label">Parent<select name="person1_id" required></select></label>
+      <label id="person2-label">Child<select name="person2_id" required></select></label>
+      <label id="marriage-date-label" hidden>Marriage date <span class="optional">Optional</span><input name="marriage_date" type="date"></label>
+      <p class="form-error" id="relationship-error" role="alert"></p>
+      <div class="dialog-actions"><button type="button" class="button secondary" data-close="relationship-dialog">Cancel</button><button class="button primary" type="submit">Save connection</button></div>
+    </form>
+  </dialog>
+  <div id="toast" class="toast" role="status" hidden></div>
+</body>
+</html>

@@ -1,0 +1,17 @@
+{
+  "name": "family-tree",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node server.js",
+    "setup-admin": "node setup-admin.js",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "vis-network": "^9.1.9"
+  },
+  "engines": {
+    "node": ">=22.13.0"
+  }
+}

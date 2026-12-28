@@ -1,0 +1,203 @@
+export function familyLayout(members, relationships) {
+  const ids = members.map(member => member.id).sort((a, b) => a - b);
+  const present = new Set(ids);
+  const parentOf = new Map(ids.map(id => [id, id]));
+  function root(id) {
+    let current = id;
+    while (parentOf.get(current) !== current) current = parentOf.get(current);
+    while (parentOf.get(id) !== id) {
+      const next = parentOf.get(id);
+      parentOf.set(id, current);
+      id = next;
+    }
+    return current;
+  }
+  for (const relation of relationships) {
+    if (relation.type !== 'marriage' || !present.has(relation.person1_id) || !present.has(relation.person2_id)) continue;
+    const first = root(relation.person1_id);
+    const second = root(relation.person2_id);
+    if (first !== second) parentOf.set(Math.max(first, second), Math.min(first, second));
+  }
+
+  function ranks(groupMarriages) {
+    const group = id => groupMarriages ? root(id) : id;
+    const keys = [...new Set(ids.map(group))].sort((a, b) => a - b);
+    const children = new Map(keys.map(id => [id, new Set()]));
+    const indegree = new Map(keys.map(id => [id, 0]));
+    const levels = new Map(keys.map(id => [id, 0]));
+    for (const relation of relationships) {
+      if (relation.type !== 'parent' || !present.has(relation.person1_id) || !present.has(relation.person2_id)) continue;
+      const first = group(relation.person1_id);
+      const second = group(relation.person2_id);
+      if (first === second) return null;
+      if (!children.get(first).has(second)) {
+        children.get(first).add(second);
+        indegree.set(second, indegree.get(second) + 1);
+      }
+    }
+    const queue = keys.filter(id => indegree.get(id) === 0);
+    let visited = 0;
+    for (let i = 0; i < queue.length; i++) {
+      const id = queue[i];
+      visited++;
+      for (const child of children.get(id)) {
+        levels.set(child, Math.max(levels.get(child), levels.get(id) + 1));
+        indegree.set(child, indegree.get(child) - 1);
+        if (indegree.get(child) === 0) queue.push(child);
+      }
+    }
+    return visited === keys.length ? { group, levels } : null;
+  }
+
+  const groupedRanks = ranks(true);
+  const result = groupedRanks || ranks(false);
+  if (!result) throw new Error('Cannot lay out cyclic parent relationships.');
+  const groups = new Map();
+  for (const id of ids) {
+    const group = result.group(id);
+    if (!groups.has(group)) groups.set(group, []);
+    groups.get(group).push(id);
+  }
+  const rows = new Map();
+  for (const [group, people] of groups) {
+    const level = result.levels.get(group);
+    if (!rows.has(level)) rows.set(level, []);
+    rows.get(level).push({ group, people });
+  }
+  const positions = new Map();
+  const parents = new Map(ids.map(id => [id, []]));
+  for (const relation of relationships) {
+    if (relation.type === 'parent' && present.has(relation.person1_id) && present.has(relation.person2_id)) {
+      parents.get(relation.person2_id).push(relation.person1_id);
+    }
+  }
+  for (const level of [...rows.keys()].sort((a, b) => a - b)) {
+    const row = rows.get(level);
+    for (const entry of row) {
+      let sum = 0;
+      let count = 0;
+      for (const id of entry.people) {
+        for (const parent of parents.get(id)) {
+          if (positions.has(parent)) { sum += positions.get(parent).x; count++; }
+        }
+      }
+      entry.parentCenter = count ? sum / count : Infinity;
+    }
+    row.sort((a, b) => a.parentCenter - b.parentCenter || a.group - b.group);
+    const total = row.reduce((sum, entry) => sum + entry.people.length, 0);
+    let index = 0;
+    for (const entry of row) {
+      for (const id of entry.people) {
+        positions.set(id, { x: (index++ - (total - 1) / 2) * 240, y: level * 155 });
+      }
+    }
+  }
+  return { positions, marriageConflict: !groupedRanks };
+}
+
+export function parentBranches(relationships, positions) {
+  const parentsByChild = new Map();
+  const marriages = new Set();
+  for (const relation of relationships) {
+    if (relation.type === 'marriage' && positions.has(relation.person1_id) && positions.has(relation.person2_id)) {
+      marriages.add([relation.person1_id, relation.person2_id].sort((a, b) => a - b).join(','));
+    }
+    if (relation.type !== 'parent' || !positions.has(relation.person1_id) || !positions.has(relation.person2_id)) continue;
+    if (!parentsByChild.has(relation.person2_id)) parentsByChild.set(relation.person2_id, new Set());
+    parentsByChild.get(relation.person2_id).add(relation.person1_id);
+  }
+  const branches = new Map();
+  for (const [child, parents] of parentsByChild) {
+    const parentIds = [...parents].sort((a, b) => a - b);
+    const key = `${parentIds.join(',')}:${positions.get(child).y}`;
+    if (!branches.has(key)) branches.set(key, { parents: parentIds, children: [] });
+    branches.get(key).children.push(child);
+  }
+  const rows = new Map();
+  for (const [id, position] of positions) {
+    if (!rows.has(position.y)) rows.set(position.y, []);
+    rows.get(position.y).push({ id, x: position.x });
+  }
+  const adjacent = new Set();
+  for (const row of rows.values()) {
+    row.sort((a, b) => a.x - b.x);
+    for (let i = 1; i < row.length; i++) {
+      adjacent.add([row[i - 1].id, row[i].id].sort((a, b) => a - b).join(','));
+    }
+  }
+  for (const branch of branches.values()) {
+    const key = branch.parents.join(',');
+    branch.marriageJunction = branch.parents.length === 2 && marriages.has(key) && adjacent.has(key);
+  }
+  const branchRows = new Map();
+  for (const branch of branches.values()) {
+    const childY = positions.get(branch.children[0]).y;
+    const parentY = Math.max(...branch.parents.map(id => positions.get(id).y));
+    const key = `${parentY}:${childY}`;
+    if (!branchRows.has(key)) branchRows.set(key, []);
+    const parentXs = branch.parents.map(id => positions.get(id).x);
+    const origins = branch.marriageJunction ? [(parentXs[0] + parentXs[1]) / 2] : parentXs;
+    const xs = [...origins, ...branch.children.map(id => positions.get(id).x)];
+    branchRows.get(key).push({ branch, left: Math.min(...xs), right: Math.max(...xs) });
+  }
+  for (const row of branchRows.values()) {
+    row.sort((a, b) => a.left - b.left || a.right - b.right);
+    const laneEnds = [];
+    for (const entry of row) {
+      let lane = laneEnds.findIndex(end => end < entry.left);
+      if (lane < 0) lane = laneEnds.length;
+      laneEnds[lane] = entry.right;
+      entry.lane = lane;
+    }
+    for (const entry of row) entry.branch.laneFraction = (entry.lane + 1) / (laneEnds.length + 1);
+  }
+  return [...branches.values()];
+}
+
+export function descendantsOf(selectedId, relationships, positions) {
+  if (!positions.has(selectedId)) return new Set();
+  const children = new Map();
+  for (const relation of relationships) {
+    if (relation.type !== 'parent' || !positions.has(relation.person1_id) || !positions.has(relation.person2_id)) continue;
+    if (!children.has(relation.person1_id)) children.set(relation.person1_id, []);
+    children.get(relation.person1_id).push(relation.person2_id);
+  }
+  const descendants = new Set([selectedId]);
+  const queue = [selectedId];
+  for (let i = 0; i < queue.length; i++) {
+    for (const child of children.get(queue[i]) || []) {
+      if (!descendants.has(child)) { descendants.add(child); queue.push(child); }
+    }
+  }
+  return descendants;
+}
+
+export function branchSegments(branch, boxes, positions, activeParents = null) {
+  if (activeParents && !branch.parents.some(id => activeParents.has(id))) return [];
+  const parentBoxes = branch.parents.map(id => boxes.get(id));
+  const childBoxes = branch.children.map(id => boxes.get(id));
+  const parentXs = branch.parents.map(id => positions.get(id).x);
+  const childXs = branch.children.map(id => positions.get(id).x);
+  const parentBottom = Math.max(...parentBoxes.map(box => box.bottom));
+  const childTop = Math.min(...childBoxes.map(box => box.top));
+  const branchY = parentBottom + (childTop - parentBottom) * branch.laneFraction;
+  const segments = [];
+  const line = (x1, y1, x2, y2) => segments.push({ x1, y1, x2, y2 });
+  let origins;
+  if (branch.marriageJunction) {
+    const midpoint = (parentXs[0] + parentXs[1]) / 2;
+    line(midpoint, positions.get(branch.parents[0]).y, midpoint, branchY);
+    origins = [midpoint];
+  } else {
+    origins = [];
+    parentXs.forEach((x, index) => {
+      if (!activeParents || activeParents.has(branch.parents[index])) {
+        origins.push(x);
+        line(x, parentBoxes[index].bottom, x, branchY);
+      }
+    });
+  }
+  line(Math.min(...origins, ...childXs), branchY, Math.max(...origins, ...childXs), branchY);
+  childXs.forEach((x, index) => line(x, branchY, x, childBoxes[index].top));
+  return segments;
+}

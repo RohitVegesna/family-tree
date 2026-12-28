@@ -1,0 +1,107 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { branchSegments, descendantsOf, familyLayout, parentBranches } from '../public/layout.js';
+
+test('places married parents together above their children and grandchildren deterministically', () => {
+  const members = Array.from({ length: 7 }, (_, index) => ({ id: index + 1 }));
+  const relationships = [
+    { type: 'marriage', person1_id: 1, person2_id: 2 },
+    { type: 'parent', person1_id: 1, person2_id: 3 },
+    { type: 'parent', person1_id: 2, person2_id: 3 },
+    { type: 'parent', person1_id: 1, person2_id: 4 },
+    { type: 'parent', person1_id: 2, person2_id: 4 },
+    { type: 'marriage', person1_id: 3, person2_id: 5 },
+    { type: 'parent', person1_id: 3, person2_id: 6 },
+    { type: 'parent', person1_id: 5, person2_id: 6 },
+    { type: 'parent', person1_id: 4, person2_id: 7 }
+  ];
+  const { positions, marriageConflict } = familyLayout(members, relationships);
+  assert.equal(marriageConflict, false);
+  assert.equal(positions.get(1).y, positions.get(2).y);
+  assert.equal(Math.abs(positions.get(1).x - positions.get(2).x), 240);
+  assert.equal(positions.get(3).y, positions.get(5).y);
+  for (const relation of relationships.filter(relation => relation.type === 'parent')) {
+    assert.ok(positions.get(relation.person1_id).y < positions.get(relation.person2_id).y);
+  }
+  assert.deepEqual(familyLayout([...members].reverse(), relationships).positions, positions);
+});
+
+test('prioritizes parent generations when marriage groups conflict', () => {
+  const members = [1, 2, 3].map(id => ({ id }));
+  const relationships = [
+    { type: 'parent', person1_id: 1, person2_id: 2 },
+    { type: 'marriage', person1_id: 1, person2_id: 3 },
+    { type: 'marriage', person1_id: 3, person2_id: 2 }
+  ];
+  const { positions, marriageConflict } = familyLayout(members, relationships);
+  assert.equal(marriageConflict, true);
+  assert.ok(positions.get(1).y < positions.get(2).y);
+});
+
+test('shares a branch only for siblings with the same visible parents', () => {
+  const positions = new Map([
+    [1, { x: -120, y: 0 }], [2, { x: 120, y: 0 }],
+    [3, { x: -240, y: 155 }], [4, { x: 0, y: 155 }], [5, { x: 240, y: 155 }]
+  ]);
+  const relationships = [
+    { type: 'marriage', person1_id: 1, person2_id: 2 },
+    ...[3, 4].flatMap(child => [1, 2].map(parent => ({ type: 'parent', person1_id: parent, person2_id: child }))),
+    { type: 'parent', person1_id: 1, person2_id: 5 }
+  ];
+  const branches = parentBranches(relationships, positions);
+  const shared = branches.find(branch => branch.parents.length === 2);
+  const single = branches.find(branch => branch.parents.length === 1);
+  assert.deepEqual(shared.parents, [1, 2]);
+  assert.deepEqual(shared.children, [3, 4]);
+  assert.equal(shared.marriageJunction, true);
+  assert.deepEqual(single.parents, [1]);
+  assert.deepEqual(single.children, [5]);
+  assert.equal(single.marriageJunction, false);
+  assert.notEqual(shared.laneFraction, single.laneFraction);
+  const boxes = new Map([...positions].map(([id, pos]) => [id, { top: pos.y - 25, bottom: pos.y + 25 }]));
+  const segments = branchSegments({ ...shared, laneFraction: 0.5 }, boxes, positions);
+  assert.deepEqual(segments[0], { x1: 0, y1: 0, x2: 0, y2: 77.5 });
+  assert.ok(segments.some(segment => segment.x1 === -240 && segment.y2 === 130));
+  assert.ok(segments.some(segment => segment.x1 === 0 && segment.y2 === 130));
+  assert.ok(segments.every(segment => segment.x1 === segment.x2 || segment.y1 === segment.y2));
+});
+
+test('does not imply a marriage when only one parent or an unrelated parent is visible', () => {
+  const positions = new Map([[1, { x: 0, y: 0 }], [3, { x: 0, y: 155 }]]);
+  const relationships = [
+    { type: 'parent', person1_id: 1, person2_id: 3 },
+    { type: 'parent', person1_id: 2, person2_id: 3 },
+    { type: 'marriage', person1_id: 1, person2_id: 2 }
+  ];
+  assert.deepEqual(parentBranches(relationships, positions), [{ parents: [1], children: [3], marriageJunction: false, laneFraction: 0.5 }]);
+});
+
+test('highlights only visible descendant paths, not spouses or ancestors', () => {
+  const positions = new Map(Array.from({ length: 8 }, (_, index) => [index + 1, { x: index * 100, y: Math.floor(index / 2) * 155 }]));
+  const relationships = [
+    { type: 'parent', person1_id: 1, person2_id: 3 },
+    { type: 'parent', person1_id: 2, person2_id: 3 },
+    { type: 'parent', person1_id: 1, person2_id: 4 },
+    { type: 'marriage', person1_id: 1, person2_id: 2 },
+    { type: 'marriage', person1_id: 3, person2_id: 5 },
+    { type: 'parent', person1_id: 3, person2_id: 6 },
+    { type: 'parent', person1_id: 5, person2_id: 6 },
+    { type: 'parent', person1_id: 7, person2_id: 2 },
+    { type: 'parent', person1_id: 6, person2_id: 9 }
+  ];
+  assert.deepEqual([...descendantsOf(1, relationships, positions)].sort((a, b) => a - b), [1, 3, 4, 6]);
+  assert.deepEqual([...descendantsOf(3, relationships, positions)].sort((a, b) => a - b), [3, 6]);
+  assert.deepEqual([...descendantsOf(null, relationships, positions)], []);
+});
+
+test('highlighting a shared non-marriage branch does not highlight the other parent stem', () => {
+  const positions = new Map([[1, { x: 0, y: 0 }], [2, { x: 200, y: 0 }], [3, { x: 0, y: 155 }]]);
+  const boxes = new Map([...positions].map(([id, pos]) => [id, { top: pos.y - 25, bottom: pos.y + 25 }]));
+  const branch = { parents: [1, 2], children: [3], marriageJunction: false, laneFraction: 0.5 };
+  const highlighted = branchSegments(branch, boxes, positions, new Set([1, 3]));
+  assert.ok(highlighted.some(segment => segment.x1 === 0 && segment.y1 === 25));
+  assert.ok(!highlighted.some(segment => segment.x1 === 200 || segment.x2 === 200));
+  assert.deepEqual(branchSegments(branch, boxes, positions, new Set([3])), []);
+  const married = { ...branch, marriageJunction: true };
+  assert.deepEqual(branchSegments(married, boxes, positions, new Set([1]))[0], { x1: 100, y1: 0, x2: 100, y2: 77.5 });
+});
