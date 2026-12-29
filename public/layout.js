@@ -4,7 +4,8 @@ export function compareSiblings(first, second) {
     || (first.birth_date || '9999').localeCompare(second.birth_date || '9999');
 }
 
-export function familyLayout(members, relationships) {
+// slot separates neighbours within a generation; rowGap separates generations.
+export function familyLayout(members, relationships, slot = 240, rowGap = 155) {
   const ids = members.map(member => member.id).sort((a, b) => a - b);
   const byId = new Map(members.map(member => [member.id, member]));
   const present = new Set(ids);
@@ -152,7 +153,7 @@ export function familyLayout(members, relationships) {
     orderedRows.push(ordered);
     for (const entry of ordered) {
       for (const id of entry.people) {
-        positions.set(id, { x: (index++ - (total - 1) / 2) * 240, y: level * 155 });
+        positions.set(id, { x: (index++ - (total - 1) / 2) * slot, y: level * rowGap });
       }
     }
   }
@@ -189,11 +190,11 @@ export function familyLayout(members, relationships) {
         block = { sum: previous.sum + block.sum, weight: previous.weight + block.weight, entries: [...previous.entries, ...block.entries] };
       }
       blocks.push(block);
-      offset += entry.people.length * 240;
+      offset += entry.people.length * slot;
     }
     for (const block of blocks) {
       for (const { entry, offset } of block.entries) {
-        entry.people.forEach((id, i) => { positions.get(id).x = block.sum / block.weight + offset + i * 240; });
+        entry.people.forEach((id, i) => { positions.get(id).x = block.sum / block.weight + offset + i * slot; });
       }
     }
   }
@@ -376,6 +377,14 @@ export function descendantsOf(selectedId, relationships, positions) {
     }
   }
   return descendants;
+}
+
+// Branch lines for a left-to-right tree: worked out top-down, then turned back on their side.
+// Positions are the top-down ones; boxes are as drawn.
+export function sidewaysSegments(branch, boxes, positions, activeParents = null) {
+  const turned = new Map([...boxes].map(([id, box]) => [id, { left: box.top, right: box.bottom, top: box.left, bottom: box.right }]));
+  return branchSegments(branch, turned, positions, activeParents)
+    .map(({ x1, y1, x2, y2 }) => ({ x1: y1, y1: x1, x2: y2, y2: x2 }));
 }
 
 export function branchSegments(branch, boxes, positions, activeParents = null) {

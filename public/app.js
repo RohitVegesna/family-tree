@@ -1,4 +1,4 @@
-import { branchSegments, compareSiblings, descendantsOf, familyLayout, focusIds, foldedIds, overviewFolds, parentBranches, shownIds } from './layout.js';
+import { branchSegments, compareSiblings, descendantsOf, familyLayout, focusIds, foldedIds, overviewFolds, parentBranches, shownIds, sidewaysSegments } from './layout.js';
 import { graphNode } from './graph-node.js';
 
 const $ = selector => document.querySelector(selector);
@@ -16,6 +16,7 @@ let lastDepth = 'all';
 const collapsed = new Set();
 let treeFolds = [];
 let openable = [];
+let sideways = false;
 let initialLoad = true;
 let network;
 let toastTimer;
@@ -296,13 +297,42 @@ function frameGraph(positions) {
   network.fit();
   if (!positions.size || network.getScale() >= readableScale) return;
   const points = [...positions.values()];
+  const left = Math.min(...points.map(point => point.x));
+  const right = Math.max(...points.map(point => point.x));
   const top = Math.min(...points.map(point => point.y));
   const bottom = Math.max(...points.map(point => point.y));
-  const fitsVertically = (bottom - top + 120) * readableScale <= $('#network').clientHeight;
-  // With nobody chosen, show the middle of the newest generation.
-  const middle = (Math.min(...points.map(point => point.x)) + Math.max(...points.map(point => point.x))) / 2;
-  const centre = positions.get(selectedId) || positions.get(centeredId) || { x: middle, y: bottom };
-  network.moveTo({ position: { x: centre.x, y: fitsVertically ? (top + bottom) / 2 : centre.y }, scale: readableScale });
+  const width = $('#network').clientWidth / readableScale;
+  const height = $('#network').clientHeight / readableScale;
+  const chosen = positions.get(selectedId) || positions.get(centeredId);
+  const fitsVertically = bottom - top + 120 <= height;
+  // With nobody chosen: the newest generation, reading a sideways tree from the top like a list.
+  const x = chosen?.x ?? (!sideways ? (left + right) / 2 : right - left + 200 <= width ? (left + right) / 2 : right + 100 - width / 2);
+  const y = fitsVertically ? (top + bottom) / 2 : chosen?.y ?? (sideways ? top - 50 + height / 2 : bottom);
+  network.moveTo({ position: { x, y }, scale: readableScale });
+}
+
+function zoomGraph(factor, animation = false) {
+  if (network) network.moveTo({ scale: Math.max(0.1, Math.min(3, network.getScale() * factor)), animation });
+}
+
+// The wheel scrolls a left-to-right tree like a list; Ctrl + wheel zooms.
+function scrollGraph(event) {
+  if (!sideways || !network) return;
+  event.preventDefault();
+  if (event.ctrlKey) return zoomGraph(event.deltaY < 0 ? 1.1 : 1 / 1.1);
+  const step = (event.deltaMode === 1 ? 16 : 1) / network.getScale();
+  const { x, y } = network.getViewPosition();
+  const across = event.shiftKey ? event.deltaY : event.deltaX;
+  const down = event.shiftKey ? 0 : event.deltaY;
+  network.moveTo({ position: { x: x + across * step, y: y + down * step } });
+}
+
+function applyOrientation(value) {
+  sideways = value;
+  $('#orientation').textContent = sideways ? 'Top down view' : 'Left to right view';
+  $('#orientation').setAttribute('aria-pressed', String(sideways));
+  $('#scroll-tip').textContent = sideways ? 'Scroll to move · Ctrl + scroll to zoom' : 'Scroll to zoom';
+  if (network) renderGraph();
 }
 
 // Removes collapsed families from the view and returns the badge count for each collapsed card.
@@ -384,13 +414,18 @@ function renderGraph() {
   const { badges, canFold } = applyFolds(ids);
   let badgeAreas = [];
   const shown = members.filter(member => ids.has(member.id));
-  const layout = familyLayout(shown, relationships);
+  const layout = familyLayout(shown, relationships, ...(sideways ? [100, 280] : []));
+  // The layout is worked out top-down; the left-to-right tree swaps the axes on screen.
+  const screen = sideways
+    ? new Map([...layout.positions].map(([id, { x, y }]) => [id, { x: y, y: x }]))
+    : layout.positions;
+  const segmentsFor = sideways ? sidewaysSegments : branchSegments;
   const visibleRelationships = relationships.filter(relation => ids.has(relation.person1_id) && ids.has(relation.person2_id));
   const descendants = descendantsOf(selectedId, visibleRelationships, layout.positions);
   const branches = parentBranches(visibleRelationships, layout.positions);
   const highlightedMarriages = new Set(branches.filter(branch => branch.marriageJunction && branch.parents.some(id => descendants.has(id)))
     .map(branch => branch.parents.join(',')));
-  const nodes = new vis.DataSet(shown.map(member => graphNode(member, layout.positions.get(member.id), selectedId, darkTheme)));
+  const nodes = new vis.DataSet(shown.map(member => graphNode(member, screen.get(member.id), selectedId, darkTheme)));
   const marriages = visibleRelationships.filter(relation => relation.type === 'marriage');
   const edges = new vis.DataSet(marriages.map(relation => {
     const key = [relation.person1_id, relation.person2_id].sort((a, b) => a - b).join(',');
@@ -401,7 +436,7 @@ function renderGraph() {
     nodes: { shape: 'box', widthConstraint: { maximum: 160 }, margin: { top: 16, bottom: 16, left: 20, right: 20 }, shapeProperties: { borderRadius: graphCornerRadius }, shadow: { enabled: true, color: 'rgba(55,75,60,.08)', size: 8, x: 0, y: 3 } },
     edges: { smooth: false },
     physics: false,
-    interaction: { hover: true, dragNodes: false, navigationButtons: false, keyboard: false }
+    interaction: { hover: true, dragNodes: false, navigationButtons: false, keyboard: false, zoomView: !sideways }
   });
   network.on('beforeDrawing', context => {
     const boxes = new Map(shown.map(member => [member.id, network.getBoundingBox(member.id)]));
@@ -414,7 +449,7 @@ function renderGraph() {
         context.setLineDash(adopted ? [3, 5] : []);
         context.beginPath();
         for (const branch of branches.filter(branch => Boolean(branch.adopted) === adopted)) {
-          for (const segment of branchSegments(branch, boxes, layout.positions, activeParents)) {
+          for (const segment of segmentsFor(branch, boxes, layout.positions, activeParents)) {
             context.moveTo(segment.x1, segment.y1);
             context.lineTo(segment.x2, segment.y2);
           }
@@ -444,7 +479,7 @@ function renderGraph() {
       const boxes = new Map(shown.map(member => [member.id, network.getBoundingBox(member.id)]));
       const point = params.pointer.canvas;
       const tolerance = 5 / network.getScale();
-      const onBranch = branches.some(branch => branchSegments(branch, boxes, layout.positions).some(segment => {
+      const onBranch = branches.some(branch => segmentsFor(branch, boxes, layout.positions).some(segment => {
         const x = Math.max(Math.min(segment.x1, segment.x2), Math.min(point.x, Math.max(segment.x1, segment.x2)));
         const y = Math.max(Math.min(segment.y1, segment.y2), Math.min(point.y, Math.max(segment.y1, segment.y2)));
         return Math.hypot(point.x - x, point.y - y) <= tolerance;
@@ -455,7 +490,7 @@ function renderGraph() {
       $('#center-label').hidden = true;
       descendants.clear();
       network.unselectAll();
-      nodes.update(graphNode(previous, layout.positions.get(previous.id), selectedId, darkTheme));
+      nodes.update(graphNode(previous, screen.get(previous.id), selectedId, darkTheme));
       edges.update(marriages.map(relation => marriageEdge(relation, false)));
       renderPeople();
       renderDetails();
@@ -472,7 +507,8 @@ function renderGraph() {
   $('#collapse-all').textContent = badges.size ? 'Expand all' : 'Collapse all';
   openable = [...badges.keys()];
   $('#next-generation').hidden = !openable.length;
-  frameView = () => frameGraph(layout.positions);
+  $('#next-generation').textContent = `Next generation ${sideways ? '→' : '↓'}`;
+  frameView = () => frameGraph(screen);
   frameView();
   $('#layout-warning').hidden = !layout.marriageConflict;
   $('#graph-summary').textContent = `Showing ${shown.length} of ${members.length} ${members.length === 1 ? 'person' : 'people'}`;
@@ -992,10 +1028,14 @@ $('#collapse-all').addEventListener('click', () => {
   renderGraph();
 });
 for (const [id, factor] of [['#zoom-in', 1.3], ['#zoom-out', 1 / 1.3]]) {
-  $(id).addEventListener('click', () => {
-    if (network) network.moveTo({ scale: Math.max(0.1, Math.min(3, network.getScale() * factor)), animation: true });
-  });
+  $(id).addEventListener('click', () => zoomGraph(factor, true));
 }
+$('#network').addEventListener('wheel', scrollGraph, { passive: false });
+$('#orientation').addEventListener('click', () => {
+  applyOrientation(!sideways);
+  try { localStorage.setItem('family-tree-layout', sideways ? 'sideways' : 'top-down'); }
+  catch (error) { console.warn('Could not save layout preference:', error); notify('Layout preference could not be saved.'); }
+});
 $('#fit').addEventListener('click', () => network?.fit({ animation: true }));
 memberForm.elements.gender.addEventListener('change', updateMaidenNameVisibility);
 memberForm.elements.vital_status.addEventListener('change', updateDeathDateVisibility);
@@ -1006,6 +1046,8 @@ relationshipForm.elements.type.addEventListener('change', updateRelationshipLabe
 document.querySelectorAll('[data-close]').forEach(button => button.addEventListener('click', () => $(`#${button.dataset.close}`).close()));
 try { applyTheme(localStorage.getItem('family-tree-theme') === 'dark'); }
 catch (error) { console.warn('Could not load theme preference:', error); notify('Theme preference could not be loaded.'); }
+try { applyOrientation(localStorage.getItem('family-tree-layout') === 'sideways'); }
+catch (error) { console.warn('Could not load layout preference:', error); notify('Layout preference could not be loaded.'); }
 request('/api/session').then(session => {
   $('#storage-label').textContent = session.hosted ? 'Stored in the cloud' : 'Stored locally on this device';
   setSignedIn(session.authenticated);
