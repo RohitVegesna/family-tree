@@ -48,7 +48,7 @@
             <strong>People</strong><span><i class="legend-male" aria-hidden="true"></i> Male</span><span><i class="legend-female" aria-hidden="true"></i> Female</span><span><i class="legend-other" aria-hidden="true"></i> Other / unspecified</span><span><i class="legend-deceased" aria-hidden="true"></i> Deceased</span><span><i class="legend-selected" aria-hidden="true"></i> Selected</span>
           </div>
           <div class="legend-group" role="group" aria-label="Connection lines">
-            <strong>Connections</strong><span><i class="legend-descendant" aria-hidden="true"></i> Descendants</span><span><i class="legend-parent" aria-hidden="true"></i> Parent & child</span><span><i class="legend-marriage" aria-hidden="true"></i> Marriage</span>
+            <strong>Connections</strong><span><i class="legend-descendant" aria-hidden="true"></i> Descendants</span><span><i class="legend-parent" aria-hidden="true"></i> Parent & child</span><span><i class="legend-adopted" aria-hidden="true"></i> Adopted</span><span><i class="legend-marriage" aria-hidden="true"></i> Marriage</span>
           </div>
         </div>
         <div class="graph-footer"><span id="graph-summary"></span><span id="center-label" hidden>Centered on <strong id="center-name"></strong></span></div>
@@ -108,6 +108,7 @@
         <label id="relative-type-label" hidden>Add as their<select name="relative_type" disabled><option value="child">Child</option><option value="parent">Parent</option><option value="marriage">Spouse</option></select></label>
         <label id="second-parent-label" hidden>Other parent <span class="optional">Optional</span><select name="second_parent_id" disabled></select></label>
         <label id="relative-marriage-date-label" hidden>Marriage date <span class="optional">Optional</span><input name="relative_marriage_date" type="date" disabled></label>
+        <label class="check-label wide" id="relative-adopted-label" hidden><input name="relative_adopted" type="checkbox" disabled> Adopted (not a birth child)</label>
         <div class="wide" id="member-connections"></div>
       </fieldset>
       <fieldset class="form-section">
@@ -128,6 +129,7 @@
       <label id="person1-label">Parent<select name="person1_id" required></select></label>
       <label id="person2-label">Child<select name="person2_id" required></select></label>
       <label id="marriage-date-label" hidden>Marriage date <span class="optional">Optional</span><input name="marriage_date" type="date"></label>
+      <label class="check-label" id="adopted-label"><input name="adopted" type="checkbox"> Adopted child (not a birth child)</label>
       <p class="form-error" id="relationship-error" role="alert"></p>
       <div class="dialog-actions"><button type="button" class="button secondary" data-close="relationship-dialog">Cancel</button><button class="button primary" type="submit">Save connection</button></div>
     </form>

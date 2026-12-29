@@ -23,6 +23,7 @@ CREATE TABLE IF NOT EXISTS relationships (
   person1_id INTEGER NOT NULL REFERENCES members(id) ON DELETE CASCADE,
   person2_id INTEGER NOT NULL REFERENCES members(id) ON DELETE CASCADE,
   marriage_date TEXT,
+  adopted INTEGER NOT NULL DEFAULT 0,
   CHECK (person1_id != person2_id),
   UNIQUE (type, person1_id, person2_id)
 );

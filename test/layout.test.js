@@ -72,6 +72,15 @@ test('places each child under its own parents, not under another family', () => 
   assert.equal(x(8), (x(4) + x(6)) / 2);
 });
 
+test('draws birth and adoptive parents of a child as separate branches', () => {
+  const positions = new Map([[1, { x: 0, y: 0 }], [2, { x: 240, y: 0 }], [3, { x: 0, y: 155 }]]);
+  const branches = parentBranches([
+    { type: 'parent', person1_id: 1, person2_id: 3 },
+    { type: 'parent', person1_id: 2, person2_id: 3, adopted: 1 }
+  ], positions);
+  assert.deepEqual(branches.map(branch => [branch.parents, Boolean(branch.adopted)]), [[[1], false], [[2], true]]);
+});
+
 test('prioritizes parent generations when marriage groups conflict', () => {
   const members = [1, 2, 3].map(id => ({ id }));
   const relationships = [

@@ -265,24 +265,23 @@ function renderGraph() {
     context.strokeStyle = darkTheme ? '#87a994' : '#9db7a1';
     context.lineWidth = 2;
     context.lineJoin = 'round';
-    context.beginPath();
-    for (const branch of branches) {
-      for (const segment of branchSegments(branch, boxes, layout.positions)) {
-        context.moveTo(segment.x1, segment.y1);
-        context.lineTo(segment.x2, segment.y2);
+    const strokeBranches = activeParents => {
+      for (const adopted of [false, true]) {
+        context.setLineDash(adopted ? [3, 5] : []);
+        context.beginPath();
+        for (const branch of branches.filter(branch => Boolean(branch.adopted) === adopted)) {
+          for (const segment of branchSegments(branch, boxes, layout.positions, activeParents)) {
+            context.moveTo(segment.x1, segment.y1);
+            context.lineTo(segment.x2, segment.y2);
+          }
+        }
+        context.stroke();
       }
-    }
-    context.stroke();
+    };
+    strokeBranches();
     context.strokeStyle = darkTheme ? '#92d8a4' : '#397b4e';
     context.lineWidth = 3.5;
-    context.beginPath();
-    for (const branch of branches) {
-      for (const segment of branchSegments(branch, boxes, layout.positions, descendants)) {
-        context.moveTo(segment.x1, segment.y1);
-        context.lineTo(segment.x2, segment.y2);
-      }
-    }
-    context.stroke();
+    strokeBranches(descendants);
     context.restore();
   });
   network.on('afterDrawing', context => {
@@ -436,13 +435,14 @@ function connectionsFor(member) {
     .map(relation => {
       const isFirst = relation.person1_id === member.id;
       const other = members.find(person => person.id === (isFirst ? relation.person2_id : relation.person1_id));
-      const label = relation.type === 'marriage' ? 'Married to' : isFirst ? 'Parent of' : 'Child of';
-      return { relation, other, label };
+      const kind = relation.type === 'marriage' ? 'Married to' : isFirst ? 'Parent of' : 'Child of';
+      return { relation, other, label: relation.adopted ? `${kind} (adopted)` : kind };
     })
     .filter(connection => connection.other);
-  const children = connections.filter(connection => connection.label === 'Parent of');
+  const isChild = connection => connection.label.startsWith('Parent of');
+  const children = connections.filter(isChild);
   return [
-    ...connections.filter(connection => connection.label !== 'Parent of'),
+    ...connections.filter(connection => !isChild(connection)),
     ...children.sort((a, b) => compareSiblings(a.other, b.other))
   ];
 }
@@ -559,6 +559,8 @@ function updateRelativeFields() {
   memberForm.elements.second_parent_id.disabled = !child;
   $('#relative-marriage-date-label').hidden = !marriage;
   memberForm.elements.relative_marriage_date.disabled = !marriage;
+  $('#relative-adopted-label').hidden = !enabled || marriage;
+  memberForm.elements.relative_adopted.disabled = !enabled || marriage;
   syncRelativePerson();
   syncSecondParent();
 }
@@ -595,6 +597,7 @@ function updateRelationshipLabels() {
   $('#person1-label').firstChild.textContent = marriage ? 'First person' : 'Parent';
   $('#person2-label').firstChild.textContent = marriage ? 'Second person' : 'Child';
   $('#marriage-date-label').hidden = !marriage;
+  $('#adopted-label').hidden = marriage;
   for (const sync of relationshipPickers) sync();
 }
 
@@ -613,6 +616,7 @@ function openRelationship(relation = null) {
   relationshipForm.elements.person1_id.value = relation?.person1_id ?? selectedId ?? '';
   relationshipForm.elements.person2_id.value = relation?.person2_id ?? '';
   relationshipForm.elements.marriage_date.value = relation?.marriage_date ?? '';
+  relationshipForm.elements.adopted.checked = Boolean(relation?.adopted);
   updateRelationshipLabels();
   $('#relationship-dialog').showModal();
 }
@@ -641,7 +645,9 @@ memberForm.addEventListener('submit', async event => {
   if (values.relative_person_id) {
     values.connection = { type: values.relative_type, person_id: Number(values.relative_person_id), marriage_date: values.relative_marriage_date || '' };
     if (values.second_parent_id) values.connection.second_parent_id = Number(values.second_parent_id);
+    if (values.relative_adopted) values.connection.adopted = true;
   }
+  delete values.relative_adopted;
   delete values.relative_person_id;
   delete values.relative_type;
   delete values.relative_marriage_date;
@@ -682,6 +688,7 @@ relationshipForm.addEventListener('submit', async event => {
   values.person1_id = Number(values.person1_id);
   values.person2_id = Number(values.person2_id);
   if (values.type !== 'marriage') values.marriage_date = '';
+  values.adopted = values.type === 'parent' && relationshipForm.elements.adopted.checked;
   try {
     await request(`/api/relationships${id ? `/${id}` : ''}`, { method: id ? 'PUT' : 'POST', body: JSON.stringify(values) });
     $('#relationship-dialog').close();
