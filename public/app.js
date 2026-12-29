@@ -1,4 +1,4 @@
-import { branchSegments, compareSiblings, descendantsOf, familyLayout, focusIds, foldedIds, overviewFolds, parentBranches } from './layout.js';
+import { branchSegments, compareSiblings, descendantsOf, familyLayout, focusIds, foldedIds, overviewFolds, parentBranches, shownIds } from './layout.js';
 import { graphNode } from './graph-node.js';
 
 const $ = selector => document.querySelector(selector);
@@ -12,8 +12,10 @@ let relationships = [];
 let selectedId = null;
 let centeredId = null;
 let focus = null;
-let lastDepth = '3';
+let lastDepth = 'all';
 const collapsed = new Set();
+let treeFolds = [];
+let openable = [];
 let initialLoad = true;
 let network;
 let toastTimer;
@@ -75,13 +77,11 @@ async function refresh(preferredId = selectedId) {
   if (members.some(member => member.id === preferredId)) {
     selectedId = preferredId;
     centeredId = preferredId;
-  } else if (initialLoad || preferredId !== null) {
-    selectedId = members[0]?.id ?? null;
-    centeredId = selectedId;
   } else {
     selectedId = null;
-    if (!members.some(member => member.id === centeredId)) centeredId = members[0]?.id ?? null;
+    if (!members.some(member => member.id === centeredId)) centeredId = null;
   }
+  if (initialLoad) foldEverything();
   initialLoad = false;
   render();
 }
@@ -208,6 +208,9 @@ function renderPeople() {
 }
 
 function setFocus(mode, id) {
+  // A focused view starts fully open; the main tree's folds come back afterwards.
+  if (!focus) treeFolds = [...collapsed];
+  collapsed.clear();
   focus = { mode, id };
   $('#depth').value = mode;
   selectedId = id;
@@ -216,6 +219,10 @@ function setFocus(mode, id) {
 }
 
 function clearFocus() {
+  if (focus) {
+    collapsed.clear();
+    treeFolds.forEach(id => collapsed.add(id));
+  }
   focus = null;
   $('#depth').value = lastDepth;
 }
@@ -235,7 +242,8 @@ function visibleIds() {
     clearFocus();
   }
   if ($('#depth').value === 'all') return new Set(members.map(member => member.id));
-  const ids = new Set(centeredId ? [centeredId] : []);
+  const centre = centeredId ?? members[0]?.id;
+  const ids = new Set(centre ? [centre] : []);
   let frontier = [...ids];
   const adjacency = new Map(members.map(member => [member.id, []]));
   for (const relation of relationships) {
@@ -263,17 +271,24 @@ function foldScope(ids) {
   return focus ? relationships.filter(relation => ids.has(relation.person1_id) && ids.has(relation.person2_id)) : relationships;
 }
 
-function collapseAll() {
+function foldEverything() {
   selectedId = null;
   if (!focus) $('#depth').value = lastDepth = 'all';
+  centeredId = focus?.id ?? null;
   const ids = visibleIds();
-  const { positions } = familyLayout(members.filter(member => ids.has(member.id)), relationships);
   collapsed.clear();
-  overviewFolds(foldScope(ids), positions).forEach(id => collapsed.add(id));
+  overviewFolds(foldScope(ids), ids).forEach(id => collapsed.add(id));
+}
+
+function collapseAll() {
+  foldEverything();
   if (!collapsed.size) notify('There are no branches to collapse.');
-  const top = Math.min(...[...positions.values()].map(position => position.y));
-  centeredId = focus?.id ?? [...positions.keys()].find(id => positions.get(id).y === top) ?? null;
   render();
+}
+
+function showNextGeneration() {
+  openable.flatMap(coupleOf).forEach(id => collapsed.delete(id));
+  renderGraph();
 }
 
 // Zooms in on the current person rather than shrinking a wide tree until names are unreadable.
@@ -281,11 +296,13 @@ function frameGraph(positions) {
   network.fit();
   if (!positions.size || network.getScale() >= readableScale) return;
   const points = [...positions.values()];
-  const target = positions.get(selectedId) || positions.get(centeredId) || points[0];
   const top = Math.min(...points.map(point => point.y));
   const bottom = Math.max(...points.map(point => point.y));
   const fitsVertically = (bottom - top + 120) * readableScale <= $('#network').clientHeight;
-  network.moveTo({ position: { x: target.x, y: fitsVertically ? (top + bottom) / 2 : target.y }, scale: readableScale });
+  // With nobody chosen, show the middle of the newest generation.
+  const middle = (Math.min(...points.map(point => point.x)) + Math.max(...points.map(point => point.x))) / 2;
+  const centre = positions.get(selectedId) || positions.get(centeredId) || { x: middle, y: bottom };
+  network.moveTo({ position: { x: centre.x, y: fitsVertically ? (top + bottom) / 2 : centre.y }, scale: readableScale });
 }
 
 // Removes collapsed families from the view and returns the badge count for each collapsed card.
@@ -295,19 +312,23 @@ function applyFolds(ids) {
   // Ancestor views only go upward, so there is nothing to fold.
   if (focus?.mode === 'ancestors') return { badges, canFold };
   const scope = foldScope(ids);
-  const target = selectedId ?? centeredId;
-  const hidden = new Set();
-  for (const id of collapsed) {
-    if (!ids.has(id)) continue;
-    const folded = foldedIds(scope, id);
-    // Choosing a hidden person expands their branch.
-    if (folded.has(target)) collapsed.delete(id);
-    else if (folded.size) {
-      badges.set(id, folded.size);
-      folded.forEach(person => hidden.add(person));
+  const { positions } = familyLayout(members.filter(member => ids.has(member.id)), relationships);
+  let shown = shownIds(scope, positions, collapsed);
+  // Choosing a hidden person expands their branch.
+  if (ids.has(selectedId) && !shown.has(selectedId)) {
+    for (const id of collapsed) {
+      if (foldedIds(scope, id).has(selectedId)) collapsed.delete(id);
     }
+    shown = shownIds(scope, positions, collapsed, selectedId);
   }
-  hidden.forEach(id => ids.delete(id));
+  for (const id of collapsed) {
+    if (!shown.has(id)) continue;
+    const count = [...foldedIds(scope, id)].filter(person => ids.has(person) && !shown.has(person)).length;
+    if (count) badges.set(id, count);
+  }
+  for (const id of ids) {
+    if (!shown.has(id)) ids.delete(id);
+  }
   if (selectedId && (foldedIds(scope, selectedId).size || coupleOf(selectedId).some(id => collapsed.has(id)))) canFold.add(selectedId);
   return { badges, canFold };
 }
@@ -449,6 +470,8 @@ function renderGraph() {
   collapseButton.setAttribute('aria-pressed', String(isCollapsed));
   $('#collapse-all').hidden = focus?.mode === 'ancestors';
   $('#collapse-all').textContent = badges.size ? 'Expand all' : 'Collapse all';
+  openable = [...badges.keys()];
+  $('#next-generation').hidden = !openable.length;
   frameView = () => frameGraph(layout.positions);
   frameView();
   $('#layout-warning').hidden = !layout.marriageConflict;
@@ -950,7 +973,9 @@ $('#depth').addEventListener('change', () => {
     return;
   }
   lastDepth = value;
-  focus = null;
+  clearFocus();
+  // Asking for a number of connections means showing all of them.
+  if (value !== 'all') collapsed.clear();
   renderGraph();
 });
 $('#focus-exit').addEventListener('click', () => {
@@ -960,6 +985,7 @@ $('#focus-exit').addEventListener('click', () => {
 });
 for (const mode of ['descendants', 'ancestors']) $(`#graph-${mode}`).addEventListener('click', () => toggleFocus(mode));
 $('#graph-collapse').addEventListener('click', toggleCollapse);
+$('#next-generation').addEventListener('click', showNextGeneration);
 $('#collapse-all').addEventListener('click', () => {
   if ($('#collapse-all').textContent === 'Collapse all') return collapseAll();
   collapsed.clear();
