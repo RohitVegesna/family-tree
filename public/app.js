@@ -153,8 +153,35 @@ function selectPerson(id) {
   render();
 }
 
-function renderPeople() {
+function goToPerson(id) {
+  $('#search').value = '';
+  $('#search-results').hidden = true;
+  selectPerson(id);
+  network?.focus(id, { scale: 1 });
+}
+
+function renderSearchResults() {
   const query = $('#search').value.trim().toLocaleLowerCase();
+  const results = $('#search-results');
+  results.replaceChildren();
+  results.hidden = !query;
+  if (!query) return;
+  const matches = members.filter(member => member.name.toLocaleLowerCase().includes(query));
+  if (!matches.length) results.append(element('p', 'empty-list', 'No people match your search.'));
+  for (const member of matches.slice(0, 8)) {
+    const button = element('button', 'search-result');
+    button.type = 'button';
+    const info = element('span', 'person-info');
+    info.append(element('strong', '', member.name), element('small', '', member.location || 'Family member'));
+    button.append(avatar(member), info);
+    button.addEventListener('click', () => goToPerson(member.id));
+    results.append(button);
+  }
+  if (matches.length > 8) results.append(element('p', 'empty-list', `${matches.length - 8} more. Keep typing to narrow the list.`));
+}
+
+function renderPeople() {
+  const query = $('#list-search').value.trim().toLocaleLowerCase();
   const filtered = members.filter(member => member.name.toLocaleLowerCase().includes(query));
   const list = $('#people-list');
   list.replaceChildren();
@@ -426,6 +453,80 @@ function updateMaidenNameVisibility() {
   memberForm.elements.mothers_maiden_name.disabled = !visible;
 }
 
+function searchableSelect(select) {
+  const wrap = element('div', 'picker');
+  const input = element('input');
+  input.type = 'text';
+  input.autocomplete = 'off';
+  input.setAttribute('role', 'combobox');
+  input.setAttribute('aria-expanded', 'false');
+  input.required = select.required;
+  const list = element('div', 'picker-list');
+  list.hidden = true;
+  select.required = false;
+  select.hidden = true;
+  select.before(wrap);
+  wrap.append(input, list, select);
+
+  const close = () => { list.hidden = true; input.setAttribute('aria-expanded', 'false'); };
+  const sync = () => {
+    input.value = select.value ? select.selectedOptions[0].text : '';
+    input.placeholder = `${select.options[0]?.text ?? ''} (type to search)`;
+    input.disabled = select.disabled;
+    input.setAttribute('aria-label', select.closest('label').firstChild.textContent.trim());
+    close();
+  };
+  const choose = value => {
+    select.value = value;
+    sync();
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+  };
+  const show = query => {
+    const text = query.trim().toLocaleLowerCase();
+    const matches = [...select.options].filter(option => !text || (option.value && option.text.toLocaleLowerCase().includes(text)));
+    list.replaceChildren(...matches.map(option => {
+      const button = element('button', 'picker-option', option.text);
+      button.type = 'button';
+      const member = members.find(person => String(person.id) === option.value);
+      const detail = [member?.birth_date?.slice(0, 4), member?.location].filter(Boolean).join(' · ');
+      if (detail) button.append(element('small', '', detail));
+      button.addEventListener('click', () => choose(option.value));
+      return button;
+    }));
+    if (!matches.length) list.append(element('p', 'empty-list', 'No people match your search.'));
+    list.hidden = false;
+    input.setAttribute('aria-expanded', 'true');
+  };
+
+  input.addEventListener('click', () => { input.select(); show(''); });
+  input.addEventListener('input', () => show(input.value));
+  wrap.addEventListener('focusout', event => { if (!wrap.contains(event.relatedTarget)) sync(); });
+  list.addEventListener('mousedown', event => event.preventDefault());
+  wrap.addEventListener('keydown', event => {
+    const options = [...list.querySelectorAll('button')];
+    const index = options.indexOf(document.activeElement);
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      if (list.hidden) { show(''); return; }
+      const next = index + (event.key === 'ArrowDown' ? 1 : -1);
+      (options[Math.min(next, options.length - 1)] || input).focus();
+    } else if (event.key === 'Escape' && !list.hidden) {
+      event.preventDefault();
+      event.stopPropagation();
+      input.focus();
+      sync();
+    } else if (event.key === 'Enter' && !list.hidden && index < 0) {
+      event.preventDefault();
+      options[0]?.click();
+    }
+  });
+  return sync;
+}
+
+const [syncRelativePerson, syncSecondParent] = ['relative_person_id', 'second_parent_id']
+  .map(name => searchableSelect(memberForm.elements[name]));
+const relationshipPickers = ['person1_id', 'person2_id'].map(name => searchableSelect(relationshipForm.elements[name]));
+
 function updateRelativeFields() {
   const relativeId = memberForm.elements.relative_person_id.value;
   const enabled = relativeId !== '';
@@ -444,6 +545,8 @@ function updateRelativeFields() {
   memberForm.elements.second_parent_id.disabled = !child;
   $('#relative-marriage-date-label').hidden = !marriage;
   memberForm.elements.relative_marriage_date.disabled = !marriage;
+  syncRelativePerson();
+  syncSecondParent();
 }
 
 function openMember(member = null, relative = null) {
@@ -477,6 +580,7 @@ function updateRelationshipLabels() {
   $('#person1-label').firstChild.textContent = marriage ? 'First person' : 'Parent';
   $('#person2-label').firstChild.textContent = marriage ? 'Second person' : 'Child';
   $('#marriage-date-label').hidden = !marriage;
+  for (const sync of relationshipPickers) sync();
 }
 
 function openRelationship(relation = null) {
@@ -638,7 +742,32 @@ $('#graph-view').addEventListener('click', () => {
   details.focus({ preventScroll: true });
 });
 $('#add-relationship').addEventListener('click', () => openRelationship());
-$('#search').addEventListener('input', renderPeople);
+$('#list-search').addEventListener('input', renderPeople);
+$('#search').addEventListener('input', renderSearchResults);
+$('#search').addEventListener('focus', renderSearchResults);
+$('.search-wrap').addEventListener('focusout', event => {
+  if (!event.currentTarget.contains(event.relatedTarget)) $('#search-results').hidden = true;
+});
+// Keeps the input focused so the list is not hidden before the click lands.
+$('#search-results').addEventListener('mousedown', event => event.preventDefault());
+$('.search-wrap').addEventListener('keydown', event => {
+  const options = [...$('#search-results').querySelectorAll('button')];
+  if ($('#search-results').hidden) return;
+  const index = options.indexOf(document.activeElement);
+  if (event.key === 'Escape') {
+    event.preventDefault();
+    event.stopPropagation();
+    $('#search').focus();
+    $('#search-results').hidden = true;
+  } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+    event.preventDefault();
+    const next = index + (event.key === 'ArrowDown' ? 1 : -1);
+    (options[Math.min(next, options.length - 1)] || $('#search')).focus();
+  } else if (event.key === 'Enter' && index < 0 && options.length) {
+    event.preventDefault();
+    options[0].click();
+  }
+});
 $('#depth').addEventListener('change', renderGraph);
 for (const [id, factor] of [['#zoom-in', 1.3], ['#zoom-out', 1 / 1.3]]) {
   $(id).addEventListener('click', () => {
