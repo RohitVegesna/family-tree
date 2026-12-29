@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { branchSegments, descendantsOf, familyLayout, parentBranches } from '../public/layout.js';
+import { branchSegments, descendantsOf, familyLayout, focusIds, foldedIds, parentBranches } from '../public/layout.js';
 
 test('places married parents together above their children and grandchildren deterministically', () => {
   const members = Array.from({ length: 7 }, (_, index) => ({ id: index + 1 }));
@@ -70,6 +70,40 @@ test('places each child under its own parents, not under another family', () => 
   const x = id => positions.get(id).x;
   assert.equal(x(7), (x(3) + x(5)) / 2);
   assert.equal(x(8), (x(4) + x(6)) / 2);
+});
+
+test('focus views show a person\'s descendants with spouses, or only their ancestors', () => {
+  const parent = (person1_id, person2_id) => ({ type: 'parent', person1_id, person2_id });
+  const marriage = (person1_id, person2_id) => ({ type: 'marriage', person1_id, person2_id });
+  // 1+2 -> 3 (marries 4, whose parent is 5) and 8; 3+4 -> 6, who marries 7
+  const relationships = [marriage(1, 2), parent(1, 3), parent(2, 3), parent(1, 8), marriage(3, 4), parent(5, 4), parent(3, 6), parent(4, 6), marriage(7, 6)];
+  const sorted = (id, mode) => [...focusIds(relationships, id, mode)].sort((a, b) => a - b);
+  assert.deepEqual(sorted(3, 'descendants'), [3, 4, 6, 7]);
+  assert.deepEqual(sorted(6, 'ancestors'), [1, 2, 3, 4, 5, 6]);
+});
+
+test('collapsing folds a couple\'s descendants but keeps spouses who have parents in the tree', () => {
+  const parent = (person1_id, person2_id) => ({ type: 'parent', person1_id, person2_id });
+  const marriage = (person1_id, person2_id) => ({ type: 'marriage', person1_id, person2_id });
+  // 1+2 -> 3 (marries 4, who married in) and 6 (marries 7, whose parent is 8); 3+4 -> 5
+  const relationships = [marriage(1, 2), parent(1, 3), parent(1, 6), marriage(3, 4), parent(3, 5), marriage(6, 7), parent(8, 7)];
+  const folded = id => [...foldedIds(relationships, id)].sort((a, b) => a - b);
+  // Either parent folds the same family, even when children are linked to only one of them.
+  assert.deepEqual(folded(1), [3, 4, 5, 6]);
+  assert.deepEqual(folded(2), [3, 4, 5, 6]);
+  assert.deepEqual(folded(5), []);
+});
+
+test('collapsing a second spouse leaves the other marriage\'s children visible', () => {
+  const relationships = [
+    { type: 'marriage', person1_id: 1, person2_id: 2 },
+    { type: 'marriage', person1_id: 1, person2_id: 3 },
+    { type: 'parent', person1_id: 1, person2_id: 4 },
+    { type: 'parent', person1_id: 2, person2_id: 4 },
+    { type: 'parent', person1_id: 1, person2_id: 5 },
+    { type: 'parent', person1_id: 3, person2_id: 5 }
+  ];
+  assert.deepEqual([...foldedIds(relationships, 3)], [5]);
 });
 
 test('draws birth and adoptive parents of a child as separate branches', () => {
