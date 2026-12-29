@@ -60,7 +60,8 @@ select optgroup option{font-size:12px;letter-spacing:0}
 [data-theme=dark] select optgroup{border-color:#374a3e}
 }
 .view-tabs{display:flex;padding:3px;border:1px solid #e1e9e0;border-radius:10px;background:#f2f6f1}.view-tabs button{border:0;border-radius:7px;background:none;color:#506657;padding:8px 16px;font-size:12px;font-weight:700;white-space:nowrap}.view-tabs button[aria-pressed=true]{background:#436a50;color:#fff}
-.tree-card[data-view=family]>:is(.focus-bar,.graph-shell,.graph-info,.layout-warning),.tree-card[data-view=family] :is(.depth-label,#next-generation,#collapse-all),.tree-card[data-view=tree]>.family-view{display:none}
+.tree-card[data-view=family]>:is(.focus-bar,.graph-shell,.layout-warning),.tree-card[data-view=family] :is(.depth-label,#next-generation,#collapse-all,.graph-footer,.legend-group+.legend-group),.tree-card[data-view=tree]>.family-view{display:none}
+.tree-card[data-view=family]>.graph-info{border-top:1px solid #eef2ec;border-bottom:0}[data-theme=dark] .tree-card[data-view=family]>.graph-info{border-color:#374a3e}
 .tree-card[data-view=family]{overflow:visible}
 .family-view{padding:16px 16px 24px}.family-view h2,.family-view h3,.family-view p{overflow-wrap:anywhere}
 .family-title{font-family:"DM Serif Display",Georgia,serif;font-size:26px;font-weight:400;line-height:1.3}.family-title:focus{outline:none}.family-hint{margin:6px 0 16px;color:#718a76;font-size:14px}
