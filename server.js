@@ -89,6 +89,14 @@ export function createApp(databasePath = join(root, 'data', 'family.sqlite'), ad
       COMMIT;
     `);
   }
+  if (db.prepare('PRAGMA user_version').get().user_version === 7) {
+    db.exec(`
+      BEGIN;
+      ALTER TABLE relationships ADD COLUMN adopted INTEGER NOT NULL DEFAULT 0;
+      PRAGMA user_version = 8;
+      COMMIT;
+    `);
+  }
   return createServerWithStorage(sqliteStorage(db), adminAuth);
 }
 
@@ -202,6 +210,10 @@ export function createServerWithStorage(db, adminAuth, production = false) {
     }
     if (type !== 'marriage' && date) throw fail(400, 'Marriage dates can only be added to marriages.');
     if (!validDate(date)) throw fail(400, 'Enter a valid marriage date.');
+    if (body.adopted !== undefined && typeof body.adopted !== 'boolean') throw fail(400, 'Choose whether the child is adopted.');
+    if (type !== 'parent' && body.adopted) throw fail(400, 'Only a parent and child connection can be marked as adopted.');
+    let adopted = body.adopted;
+    if (adopted === undefined && existingId) adopted = (await storage.get('SELECT adopted FROM relationships WHERE id = ?', existingId))?.adopted;
     if (type === 'marriage' && first > second) [first, second] = [second, first];
     if (await storage.get('SELECT 1 FROM relationships WHERE type = ? AND person1_id = ? AND person2_id = ? AND id != ?', type, first, second, existingId || 0)) {
       throw fail(409, 'This relationship already exists.');
@@ -217,7 +229,7 @@ export function createServerWithStorage(db, adminAuth, production = false) {
       `, second, existingId || 0, existingId || 0, first);
       if (cycle) throw fail(400, 'This parent relationship would create an ancestry cycle.');
     }
-    return [type, first, second, type === 'marriage' ? date || null : null];
+    return [type, first, second, type === 'marriage' ? date || null : null, type === 'parent' && adopted ? 1 : 0];
   };
   const assets = {
     '/': ['public/index.html', 'text/html; charset=utf-8'],
@@ -338,9 +350,10 @@ export function createServerWithStorage(db, adminAuth, production = false) {
                 type: connection.type === 'marriage' ? 'marriage' : 'parent',
                 person1_id: connection.type === 'parent' ? savedId : connection.person_id,
                 person2_id: connection.type === 'parent' ? connection.person_id : savedId,
-                marriage_date: connection.marriage_date
+                marriage_date: connection.marriage_date,
+                adopted: connection.adopted
               });
-              await storage.run('INSERT INTO relationships (type, person1_id, person2_id, marriage_date) VALUES (?, ?, ?, ?)', ...relation);
+              await storage.run('INSERT INTO relationships (type, person1_id, person2_id, marriage_date, adopted) VALUES (?, ?, ?, ?, ?)', ...relation);
               if (connection.second_parent_id !== undefined) {
                 if (connection.type !== 'child' || connection.second_parent_id === connection.person_id) {
                   throw fail(400, 'Choose a different second parent for the child.');
@@ -348,16 +361,17 @@ export function createServerWithStorage(db, adminAuth, production = false) {
                 const secondParent = await validateRelationship(storage, {
                   type: 'parent',
                   person1_id: connection.second_parent_id,
-                  person2_id: savedId
+                  person2_id: savedId,
+                  adopted: connection.adopted
                 });
-                await storage.run('INSERT INTO relationships (type, person1_id, person2_id, marriage_date) VALUES (?, ?, ?, ?)', ...secondParent);
+                await storage.run('INSERT INTO relationships (type, person1_id, person2_id, marriage_date, adopted) VALUES (?, ?, ?, ?, ?)', ...secondParent);
               }
             }
           }
         } else {
           const values = await validateRelationship(storage, body, id);
-          if (id) await storage.run('UPDATE relationships SET type = ?, person1_id = ?, person2_id = ?, marriage_date = ? WHERE id = ?', ...values, id);
-          else savedId = Number((await storage.get('INSERT INTO relationships (type, person1_id, person2_id, marriage_date) VALUES (?, ?, ?, ?) RETURNING id', ...values)).id);
+          if (id) await storage.run('UPDATE relationships SET type = ?, person1_id = ?, person2_id = ?, marriage_date = ?, adopted = ? WHERE id = ?', ...values, id);
+          else savedId = Number((await storage.get('INSERT INTO relationships (type, person1_id, person2_id, marriage_date, adopted) VALUES (?, ?, ?, ?, ?) RETURNING id', ...values)).id);
         }
         return savedId;
       });
