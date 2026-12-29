@@ -47,7 +47,7 @@ async function request(path, options = {}) {
 
 function setSignedIn(value) {
   signedIn = value;
-  for (const selector of ['#add-member', '#add-relationship', '#graph-add', '#graph-connect', '#graph-edit']) $(selector).hidden = !value;
+  for (const selector of ['#add-menu', '#graph-add', '#graph-connect', '#graph-edit']) $(selector).hidden = !value;
   $('#auth-button').textContent = value ? 'Sign out' : 'Sign in';
   renderDetails();
   if (network) positionGraphAddButton();
@@ -904,7 +904,30 @@ relationshipForm.addEventListener('submit', async event => {
   } catch (error) { $('#relationship-error').textContent = error.message; }
 });
 
-$('#add-member').addEventListener('click', () => openMember());
+function setAddMenu(open) {
+  $('#add-options').hidden = !open;
+  $('#add-button').setAttribute('aria-expanded', String(open));
+}
+
+function chooseAdd(openForm) {
+  setAddMenu(false);
+  // Closing the dialog returns focus here rather than to the now hidden menu item.
+  $('#add-button').focus();
+  openForm();
+}
+
+$('#add-button').addEventListener('click', () => setAddMenu($('#add-options').hidden));
+$('#add-member').addEventListener('click', () => chooseAdd(openMember));
+$('#add-relationship').addEventListener('click', () => chooseAdd(openRelationship));
+document.addEventListener('click', event => { if (!$('#add-menu').contains(event.target)) setAddMenu(false); });
+$('#add-menu').addEventListener('focusout', event => {
+  if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) setAddMenu(false);
+});
+$('#add-menu').addEventListener('keydown', event => {
+  if (event.key !== 'Escape' || $('#add-options').hidden) return;
+  setAddMenu(false);
+  $('#add-button').focus();
+});
 $('#auth-button').addEventListener('click', async () => {
   if (!signedIn) {
     $('#login-form').reset();
@@ -970,7 +993,6 @@ $('#graph-view').addEventListener('click', () => {
   details.scrollIntoView({ behavior: 'smooth', block: 'start' });
   details.focus({ preventScroll: true });
 });
-$('#add-relationship').addEventListener('click', () => openRelationship());
 $('#list-search').addEventListener('input', renderPeople);
 $('#search').addEventListener('input', renderSearchResults);
 $('#search').addEventListener('focus', renderSearchResults);
