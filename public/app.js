@@ -1,10 +1,12 @@
-import { branchSegments, compareSiblings, descendantsOf, familyLayout, focusIds, foldedIds, parentBranches } from './layout.js';
+import { branchSegments, compareSiblings, descendantsOf, familyLayout, focusIds, foldedIds, overviewFolds, parentBranches } from './layout.js';
 import { graphNode } from './graph-node.js';
 
 const $ = selector => document.querySelector(selector);
 const memberForm = $('#member-form');
 const relationshipForm = $('#relationship-form');
 const graphCornerRadius = 12;
+const readableScale = 0.85;
+let frameView = () => {};
 let members = [];
 let relationships = [];
 let selectedId = null;
@@ -257,13 +259,42 @@ function coupleOf(id) {
     .map(relation => relation.person1_id === id ? relation.person2_id : relation.person1_id)];
 }
 
+function foldScope(ids) {
+  return focus ? relationships.filter(relation => ids.has(relation.person1_id) && ids.has(relation.person2_id)) : relationships;
+}
+
+function collapseAll() {
+  selectedId = null;
+  if (!focus) $('#depth').value = lastDepth = 'all';
+  const ids = visibleIds();
+  const { positions } = familyLayout(members.filter(member => ids.has(member.id)), relationships);
+  collapsed.clear();
+  overviewFolds(foldScope(ids), positions).forEach(id => collapsed.add(id));
+  if (!collapsed.size) notify('There are no branches to collapse.');
+  const top = Math.min(...[...positions.values()].map(position => position.y));
+  centeredId = focus?.id ?? [...positions.keys()].find(id => positions.get(id).y === top) ?? null;
+  render();
+}
+
+// Zooms in on the current person rather than shrinking a wide tree until names are unreadable.
+function frameGraph(positions) {
+  network.fit();
+  if (!positions.size || network.getScale() >= readableScale) return;
+  const points = [...positions.values()];
+  const target = positions.get(selectedId) || positions.get(centeredId) || points[0];
+  const top = Math.min(...points.map(point => point.y));
+  const bottom = Math.max(...points.map(point => point.y));
+  const fitsVertically = (bottom - top + 120) * readableScale <= $('#network').clientHeight;
+  network.moveTo({ position: { x: target.x, y: fitsVertically ? (top + bottom) / 2 : target.y }, scale: readableScale });
+}
+
 // Removes collapsed families from the view and returns the badge count for each collapsed card.
 function applyFolds(ids) {
   const badges = new Map();
   const canFold = new Set();
   // Ancestor views only go upward, so there is nothing to fold.
   if (focus?.mode === 'ancestors') return { badges, canFold };
-  const scope = focus ? relationships.filter(relation => ids.has(relation.person1_id) && ids.has(relation.person2_id)) : relationships;
+  const scope = foldScope(ids);
   const target = selectedId ?? centeredId;
   const hidden = new Set();
   for (const id of collapsed) {
@@ -416,7 +447,10 @@ function renderGraph() {
   collapseButton.title = isCollapsed ? 'Expand branch' : 'Collapse branch';
   collapseButton.setAttribute('aria-label', collapseButton.title);
   collapseButton.setAttribute('aria-pressed', String(isCollapsed));
-  $('#expand-all').hidden = !badges.size;
+  $('#collapse-all').hidden = focus?.mode === 'ancestors';
+  $('#collapse-all').textContent = badges.size ? 'Expand all' : 'Collapse all';
+  frameView = () => frameGraph(layout.positions);
+  frameView();
   $('#layout-warning').hidden = !layout.marriageConflict;
   $('#graph-summary').textContent = `Showing ${shown.length} of ${members.length} ${members.length === 1 ? 'person' : 'people'}`;
   $('#center-label').hidden = !selectedId || Boolean(focus);
@@ -863,7 +897,7 @@ function setFullscreen(active) {
   // The whole page goes fullscreen so dialogs and toasts stay visible; CSS alone covers browsers without the API.
   if (active) document.documentElement.requestFullscreen?.().catch(error => console.warn('Fullscreen unavailable:', error));
   else if (document.fullscreenElement) document.exitFullscreen();
-  setTimeout(() => network?.fit({ animation: true }), 300);
+  setTimeout(() => frameView(), 300);
 }
 
 $('#fullscreen').addEventListener('click', () => setFullscreen(!document.body.classList.contains('graph-fullscreen')));
@@ -926,7 +960,8 @@ $('#focus-exit').addEventListener('click', () => {
 });
 for (const mode of ['descendants', 'ancestors']) $(`#graph-${mode}`).addEventListener('click', () => toggleFocus(mode));
 $('#graph-collapse').addEventListener('click', toggleCollapse);
-$('#expand-all').addEventListener('click', () => {
+$('#collapse-all').addEventListener('click', () => {
+  if ($('#collapse-all').textContent === 'Collapse all') return collapseAll();
   collapsed.clear();
   renderGraph();
 });

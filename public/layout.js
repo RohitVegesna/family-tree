@@ -316,6 +316,21 @@ export function foldedIds(relationships, personId) {
   return hidden;
 }
 
+// One person per couple to collapse so only the top generation's children stay open, each with its own badge.
+export function overviewFolds(relationships, positions) {
+  const top = Math.min(...[...positions.values()].map(position => position.y));
+  const hasParents = new Set(relationships.filter(relation => relation.type === 'parent').map(relation => relation.person2_id));
+  const folds = new Set();
+  const candidates = [...positions.keys()].filter(id => positions.get(id).y > top)
+    .sort((a, b) => hasParents.has(b) - hasParents.has(a));
+  for (const id of candidates) {
+    const partnerFolded = relationships.some(relation => relation.type === 'marriage'
+      && ((relation.person1_id === id && folds.has(relation.person2_id)) || (relation.person2_id === id && folds.has(relation.person1_id))));
+    if (!partnerFolded && foldedIds(relationships, id).size) folds.add(id);
+  }
+  return folds;
+}
+
 export function descendantsOf(selectedId, relationships, positions) {
   if (!positions.has(selectedId)) return new Set();
   const children = new Map();

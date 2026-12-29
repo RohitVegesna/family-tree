@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { branchSegments, descendantsOf, familyLayout, focusIds, foldedIds, parentBranches } from '../public/layout.js';
+import { branchSegments, descendantsOf, familyLayout, focusIds, foldedIds, overviewFolds, parentBranches } from '../public/layout.js';
 
 test('places married parents together above their children and grandchildren deterministically', () => {
   const members = Array.from({ length: 7 }, (_, index) => ({ id: index + 1 }));
@@ -104,6 +104,15 @@ test('collapsing a second spouse leaves the other marriage\'s children visible',
     { type: 'parent', person1_id: 3, person2_id: 5 }
   ];
   assert.deepEqual([...foldedIds(relationships, 3)], [5]);
+});
+
+test('the overview collapses one person per couple below the top generation', () => {
+  const parent = (person1_id, person2_id) => ({ type: 'parent', person1_id, person2_id });
+  const marriage = (person1_id, person2_id) => ({ type: 'marriage', person1_id, person2_id });
+  // 1 -> 2 (marries 3) -> 4 (marries 5) -> 6, and 1 -> 7, who has no children
+  const relationships = [parent(1, 2), parent(1, 7), marriage(3, 2), parent(2, 4), marriage(4, 5), parent(4, 6)];
+  const positions = new Map([[1, 0], [2, 1], [3, 1], [7, 1], [4, 2], [5, 2], [6, 3]].map(([id, y]) => [id, { x: 0, y }]));
+  assert.deepEqual([...overviewFolds(relationships, positions)].sort((a, b) => a - b), [2, 4]);
 });
 
 test('draws birth and adoptive parents of a child as separate branches', () => {
