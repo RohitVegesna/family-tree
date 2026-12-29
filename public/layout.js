@@ -132,6 +132,7 @@ export function familyLayout(members, relationships) {
     }
     return ordered;
   }
+  const orderedRows = [];
   for (const level of [...rows.keys()].sort((a, b) => a - b)) {
     const row = rows.get(level);
     for (const entry of row) {
@@ -147,12 +148,60 @@ export function familyLayout(members, relationships) {
     row.sort((a, b) => a.parentCenter - b.parentCenter || a.group - b.group);
     const total = row.reduce((sum, entry) => sum + entry.people.length, 0);
     let index = 0;
-    for (const entry of besideInLaws(bySiblingAge(row))) {
+    const ordered = besideInLaws(bySiblingAge(row));
+    orderedRows.push(ordered);
+    for (const entry of ordered) {
       for (const id of entry.people) {
         positions.set(id, { x: (index++ - (total - 1) / 2) * 240, y: level * 155 });
       }
     }
   }
+
+  const average = values => values.reduce((sum, value) => sum + value, 0) / values.length;
+  const x = id => positions.get(id).x;
+  const families = new Map();
+  for (const id of ids) {
+    if (!parents.get(id).length) continue;
+    const key = [...parents.get(id)].sort((a, b) => a - b).join(',');
+    if (!families.has(key)) families.set(key, { parents: parents.get(id), children: [] });
+    families.get(key).children.push(id);
+  }
+  const towardsParents = entry => entry.people.filter(id => parents.get(id).length)
+    .map(id => average(parents.get(id).map(x)) - x(id));
+  const towardsChildren = entry => [...families.values()]
+    .filter(family => family.parents.some(id => entry.people.includes(id)))
+    .map(family => {
+      const childXs = family.children.map(x);
+      return (Math.min(...childXs) + Math.max(...childXs)) / 2 - average(family.parents.map(x));
+    });
+  // Moves each couple as close as possible to its relatives without reordering or overlapping the row.
+  function slide(row, preferred, fallback) {
+    const blocks = [];
+    let offset = 0;
+    for (const entry of row) {
+      let shifts = preferred(entry);
+      if (!shifts.length) shifts = fallback(entry);
+      const weight = shifts.length || 0.01;
+      const target = x(entry.people[0]) + (shifts.length ? average(shifts) : 0) - offset;
+      let block = { sum: target * weight, weight, entries: [{ entry, offset }] };
+      while (blocks.length && blocks.at(-1).sum / blocks.at(-1).weight >= block.sum / block.weight) {
+        const previous = blocks.pop();
+        block = { sum: previous.sum + block.sum, weight: previous.weight + block.weight, entries: [...previous.entries, ...block.entries] };
+      }
+      blocks.push(block);
+      offset += entry.people.length * 240;
+    }
+    for (const block of blocks) {
+      for (const { entry, offset } of block.entries) {
+        entry.people.forEach((id, i) => { positions.get(id).x = block.sum / block.weight + offset + i * 240; });
+      }
+    }
+  }
+  for (let pass = 0; pass < 10; pass++) {
+    for (const row of [...orderedRows].reverse()) slide(row, towardsChildren, towardsParents);
+    for (const row of orderedRows) slide(row, towardsParents, towardsChildren);
+  }
+  for (const position of positions.values()) position.x = Math.round(position.x);
   return { positions, marriageConflict: !groupedRanks };
 }
 
