@@ -58,6 +58,20 @@ test('orders siblings by birth order, then date of birth, even when married', ()
   assert.ok(positions.get(4).x < positions.get(2).x);
 });
 
+test('places each child under its own parents, not under another family', () => {
+  // 1+2 have 3 and 4; 3 marries 5 and has 7; 4 marries 6 and has 8
+  const members = Array.from({ length: 8 }, (_, index) => ({ id: index + 1 }));
+  const couple = (a, b) => ({ type: 'marriage', person1_id: a, person2_id: b });
+  const childOf = (child, ...parents) => parents.map(id => ({ type: 'parent', person1_id: id, person2_id: child }));
+  const { positions } = familyLayout(members, [
+    couple(1, 2), couple(3, 5), couple(4, 6),
+    ...childOf(3, 1, 2), ...childOf(4, 1, 2), ...childOf(7, 3, 5), ...childOf(8, 4, 6)
+  ]);
+  const x = id => positions.get(id).x;
+  assert.equal(x(7), (x(3) + x(5)) / 2);
+  assert.equal(x(8), (x(4) + x(6)) / 2);
+});
+
 test('prioritizes parent generations when marriage groups conflict', () => {
   const members = [1, 2, 3].map(id => ({ id }));
   const relationships = [
