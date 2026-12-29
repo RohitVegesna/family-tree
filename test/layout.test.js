@@ -41,6 +41,23 @@ test('places in-law parents one generation above their child, on the matching si
   assert.ok(positions.get(5).x < positions.get(3).x);
 });
 
+test('orders siblings by birth order, then date of birth, even when married', () => {
+  const members = [
+    { id: 1 },
+    { id: 2, birth_date: '1990-01-01' },
+    { id: 3, birth_order: 1 },
+    { id: 4, birth_date: '1985-01-01' },
+    { id: 5 }
+  ];
+  const relationships = [
+    ...[2, 3, 4].map(child => ({ type: 'parent', person1_id: 1, person2_id: child })),
+    { type: 'marriage', person1_id: 3, person2_id: 5 }
+  ];
+  const { positions } = familyLayout(members, relationships);
+  assert.ok(positions.get(3).x < positions.get(4).x);
+  assert.ok(positions.get(4).x < positions.get(2).x);
+});
+
 test('prioritizes parent generations when marriage groups conflict', () => {
   const members = [1, 2, 3].map(id => ({ id }));
   const relationships = [
