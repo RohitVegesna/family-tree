@@ -597,6 +597,11 @@ function actionButton(label, callback, className = '') {
 function renderDetails() {
   const container = $('#details');
   container.replaceChildren();
+  // Start at the top for a new person, but keep the place while editing the same one.
+  if (container.dataset.member !== String(selectedId)) {
+    container.dataset.member = String(selectedId);
+    $('#member-details').scrollTop = 0;
+  }
   const member = members.find(person => person.id === selectedId);
   if (!member) {
     container.append(element('p', 'empty-list', members.length ? 'Select a family member to see their details.' : 'Add a family member to get started.'));
