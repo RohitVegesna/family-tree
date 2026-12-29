@@ -35,6 +35,7 @@ The hosted app uses a separate PostgreSQL database; the local SQLite database is
 
 ## Using the tree
 
+- When signed in, use **Add** in the top bar and choose **Family member** or **Connection**.
 - Add members and record their gender, life status, date of birth, current location, contact number, gothram, and birth order among siblings when known. The graph shows siblings eldest to youngest from left to right, using birth order first and then date of birth. For deceased members, you can record the date they died. For female members, you can also record their mother's maiden name. These details can be left blank, and life status is unknown by default. Graph cards use colors for male and female members; other or unspecified genders are neutral. Deceased cards are gray regardless of gender. A green outline marks the selected person.
 - Mark a parent–child connection as **Adopted** when adding a relative or editing the connection. The graph draws adopted links dotted, separately from any birth parents.
 - To look at one branch, select a person and choose **Descendants** (with their spouses) or **Ancestors**, using the round buttons under their card or the **Show** menu. **Back to family tree** restores the previous view.
