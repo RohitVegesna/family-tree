@@ -1,5 +1,12 @@
+// Eldest first: an explicit birth order wins, then date of birth.
+export function compareSiblings(first, second) {
+  return ((first.birth_order || 99) - (second.birth_order || 99))
+    || (first.birth_date || '9999').localeCompare(second.birth_date || '9999');
+}
+
 export function familyLayout(members, relationships) {
   const ids = members.map(member => member.id).sort((a, b) => a - b);
+  const byId = new Map(members.map(member => [member.id, member]));
   const present = new Set(ids);
   const parentOf = new Map(ids.map(id => [id, id]));
   function root(id) {
@@ -78,6 +85,35 @@ export function familyLayout(members, relationships) {
       childrenOf.get(relation.person1_id).push(relation.person2_id);
     }
   }
+  // Reorders a row so siblings read eldest to youngest, leaving those without age details in place.
+  function bySiblingAge(row) {
+    const siblings = new Map();
+    for (const entry of row) {
+      for (const id of entry.people) {
+        const member = byId.get(id);
+        if (!parents.get(id).length || !(member.birth_order || member.birth_date)) continue;
+        const key = [...parents.get(id)].sort((a, b) => a - b).join(',');
+        if (!siblings.has(key)) siblings.set(key, []);
+        siblings.get(key).push({ entry, member });
+      }
+    }
+    const elders = new Map(row.map(entry => [entry, new Set()]));
+    for (const group of siblings.values()) {
+      group.sort((a, b) => compareSiblings(a.member, b.member));
+      for (let i = 1; i < group.length; i++) {
+        if (group[i - 1].entry !== group[i].entry) elders.get(group[i].entry).add(group[i - 1].entry);
+      }
+    }
+    const pending = new Set(row);
+    const ordered = [];
+    while (pending.size) {
+      const waiting = [...pending];
+      const next = waiting.find(entry => [...elders.get(entry)].every(elder => !pending.has(elder))) || waiting[0];
+      pending.delete(next);
+      ordered.push(next);
+    }
+    return ordered;
+  }
   // Places a couple without recorded parents beside their child's in-laws, on their child's side.
   function besideInLaws(row) {
     const ordered = row.filter(entry => entry.parentCenter !== Infinity);
@@ -111,7 +147,7 @@ export function familyLayout(members, relationships) {
     row.sort((a, b) => a.parentCenter - b.parentCenter || a.group - b.group);
     const total = row.reduce((sum, entry) => sum + entry.people.length, 0);
     let index = 0;
-    for (const entry of besideInLaws(row)) {
+    for (const entry of besideInLaws(bySiblingAge(row))) {
       for (const id of entry.people) {
         positions.set(id, { x: (index++ - (total - 1) / 2) * 240, y: level * 155 });
       }

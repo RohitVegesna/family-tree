@@ -13,7 +13,8 @@ CREATE TABLE IF NOT EXISTS members (
   photo_type TEXT,
   contact_number TEXT,
   death_date TEXT,
-  gothram TEXT
+  gothram TEXT,
+  birth_order INTEGER
 );
 
 CREATE TABLE IF NOT EXISTS relationships (

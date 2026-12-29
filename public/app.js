@@ -1,4 +1,4 @@
-import { branchSegments, descendantsOf, familyLayout, parentBranches } from './layout.js';
+import { branchSegments, compareSiblings, descendantsOf, familyLayout, parentBranches } from './layout.js';
 import { graphNode } from './graph-node.js';
 
 const $ = selector => document.querySelector(selector);
@@ -382,6 +382,7 @@ function renderDetails() {
     ['LIFE STATUS', member.vital_status ? member.vital_status[0].toUpperCase() + member.vital_status.slice(1) : 'Unknown'],
     ['DATE OF BIRTH', dateText(member.birth_date)],
     ...(member.vital_status === 'deceased' ? [['DIED ON', dateText(member.death_date)]] : []),
+    ['BIRTH ORDER', member.birth_order ? String(member.birth_order) : 'Not added'],
     ['GOTHRAM', member.gothram || 'Not added'],
     ['LIVES IN', member.location || 'Not added'],
     ['CONTACT NUMBER', member.contact_number || 'Not added']
@@ -430,7 +431,7 @@ function detailFields(details) {
 }
 
 function connectionsFor(member) {
-  return relationships
+  const connections = relationships
     .filter(relation => relation.person1_id === member.id || relation.person2_id === member.id)
     .map(relation => {
       const isFirst = relation.person1_id === member.id;
@@ -439,6 +440,11 @@ function connectionsFor(member) {
       return { relation, other, label };
     })
     .filter(connection => connection.other);
+  const children = connections.filter(connection => connection.label === 'Parent of');
+  return [
+    ...connections.filter(connection => connection.label !== 'Parent of'),
+    ...children.sort((a, b) => compareSiblings(a.other, b.other))
+  ];
 }
 
 function render() {
@@ -577,7 +583,7 @@ function openMember(member = null, relative = null) {
     connections.append(element('p', 'empty-list', existing.length ? 'Edit or remove these from the member’s details.'
       : member ? 'No connections yet.' : 'Connections can be added once there is another family member.'));
   }
-  for (const key of ['id', 'name', 'gender', 'vital_status', 'birth_date', 'location',   'contact_number', 'mothers_maiden_name', 'death_date', 'gothram']) memberForm.elements[key].value = member?.[key] ?? '';
+  for (const key of ['id', 'name', 'gender', 'vital_status', 'birth_date', 'location',   'contact_number', 'mothers_maiden_name', 'death_date', 'gothram', 'birth_order']) memberForm.elements[key].value = member?.[key] ?? '';
     updateDeathDateVisibility();
   updateMaidenNameVisibility();
   updateRelativeFields();
