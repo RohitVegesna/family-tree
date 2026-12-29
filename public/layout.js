@@ -288,23 +288,36 @@ export function focusIds(relationships, personId, mode) {
   return ids;
 }
 
-// The people hidden when this person's family is collapsed into their card.
-export function foldedIds(relationships, personId) {
+function relatives(relationships) {
   const parentLinks = relationships.filter(relation => relation.type === 'parent');
-  const spousesOf = id => relationships
-    .filter(relation => relation.type === 'marriage' && (relation.person1_id === id || relation.person2_id === id))
-    .map(relation => relation.person1_id === id ? relation.person2_id : relation.person1_id);
-  const parentsOf = id => parentLinks.filter(relation => relation.person2_id === id).map(relation => relation.person1_id);
-  const childrenOf = id => parentLinks.filter(relation => relation.person1_id === id).map(relation => relation.person2_id);
-  const partners = spousesOf(personId);
-  const hidden = new Set(childrenOf(personId));
-  for (const partner of partners) {
+  return {
+    spousesOf: id => relationships
+      .filter(relation => relation.type === 'marriage' && (relation.person1_id === id || relation.person2_id === id))
+      .map(relation => relation.person1_id === id ? relation.person2_id : relation.person1_id),
+    parentsOf: id => parentLinks.filter(relation => relation.person2_id === id).map(relation => relation.person1_id),
+    childrenOf: id => parentLinks.filter(relation => relation.person1_id === id).map(relation => relation.person2_id)
+  };
+}
+
+// The children who belong to this person's card, including those linked only to their spouse.
+function familyChildren(relationships, personId) {
+  const { spousesOf, parentsOf, childrenOf } = relatives(relationships);
+  const children = new Set(childrenOf(personId));
+  for (const partner of spousesOf(personId)) {
     const others = spousesOf(partner).filter(id => id !== personId);
     // Children from the partner's other marriage belong to that family.
     for (const child of childrenOf(partner)) {
-      if (!parentsOf(child).some(id => others.includes(id))) hidden.add(child);
+      if (!parentsOf(child).some(id => others.includes(id))) children.add(child);
     }
   }
+  return children;
+}
+
+// The people hidden when this person's family is collapsed into their card.
+export function foldedIds(relationships, personId) {
+  const { spousesOf, parentsOf, childrenOf } = relatives(relationships);
+  const partners = spousesOf(personId);
+  const hidden = familyChildren(relationships, personId);
   for (const id of hidden) childrenOf(id).forEach(child => hidden.add(child));
   // Married-in partners fold away too, unless their own parents are in the tree.
   for (const id of [...hidden]) {
@@ -316,19 +329,35 @@ export function foldedIds(relationships, personId) {
   return hidden;
 }
 
-// One person per couple to collapse so only the top generation's children stay open, each with its own badge.
-export function overviewFolds(relationships, positions) {
-  const top = Math.min(...[...positions.values()].map(position => position.y));
+// One card per family to collapse, at every generation, so that opening one reveals just the next.
+export function overviewFolds(relationships, ids) {
   const hasParents = new Set(relationships.filter(relation => relation.type === 'parent').map(relation => relation.person2_id));
   const folds = new Set();
-  const candidates = [...positions.keys()].filter(id => positions.get(id).y > top)
-    .sort((a, b) => hasParents.has(b) - hasParents.has(a));
-  for (const id of candidates) {
-    const partnerFolded = relationships.some(relation => relation.type === 'marriage'
-      && ((relation.person1_id === id && folds.has(relation.person2_id)) || (relation.person2_id === id && folds.has(relation.person1_id))));
-    if (!partnerFolded && foldedIds(relationships, id).size) folds.add(id);
+  const covered = new Set();
+  for (const id of [...ids].sort((a, b) => hasParents.has(b) - hasParents.has(a))) {
+    const children = [...familyChildren(relationships, id)];
+    if (children.every(child => covered.has(child))) continue;
+    folds.add(id);
+    children.forEach(child => covered.add(child));
   }
   return folds;
+}
+
+// Who is on screen: the top generation, then whatever has been opened below it, always with spouses
+// and the spouses' parents. Positions come from the fully expanded layout, so the smallest y is the top.
+export function shownIds(relationships, positions, collapsed, targetId = null) {
+  const links = relationships.filter(relation => positions.has(relation.person1_id) && positions.has(relation.person2_id));
+  const { spousesOf, parentsOf, childrenOf } = relatives(links);
+  const closed = new Set([...collapsed].filter(id => positions.has(id)).flatMap(id => [...familyChildren(links, id)]));
+  const top = Math.min(...[...positions.values()].map(position => position.y));
+  const shown = new Set([...positions.keys()].filter(id => positions.get(id).y === top));
+  if (positions.has(targetId)) shown.add(targetId);
+  for (const id of shown) {
+    spousesOf(id).forEach(spouse => shown.add(spouse));
+    parentsOf(id).forEach(parent => shown.add(parent));
+    childrenOf(id).filter(child => !closed.has(child)).forEach(child => shown.add(child));
+  }
+  return shown;
 }
 
 export function descendantsOf(selectedId, relationships, positions) {
