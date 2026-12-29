@@ -29,6 +29,8 @@
           <button class="icon-button" id="zoom-out" title="Zoom out" aria-label="Zoom out">−</button>
           <button class="icon-button" id="zoom-in" title="Zoom in" aria-label="Zoom in">+</button>
           <button class="icon-button fit-button" id="fit" title="Fit graph to screen" aria-label="Fit graph to screen">⛶</button>
+          <button class="button secondary" id="collapse-all" type="button">Collapse all</button>
+
           <button class="button secondary" id="fullscreen" type="button" aria-pressed="false">Full screen</button>
           <button class="button secondary" id="add-relationship" hidden><span class="plus">+</span> Add connection</button>
         </div>
@@ -55,7 +57,7 @@
             <strong>Connections</strong><span><i class="legend-descendant" aria-hidden="true"></i> Descendants</span><span><i class="legend-parent" aria-hidden="true"></i> Parent & child</span><span><i class="legend-adopted" aria-hidden="true"></i> Adopted</span><span><i class="legend-marriage" aria-hidden="true"></i> Marriage</span>
           </div>
         </div>
-        <div class="graph-footer"><span id="graph-summary"></span><button type="button" class="text-button" id="expand-all" hidden>Expand all branches</button><span id="center-label" hidden>Centered on <strong id="center-name"></strong></span></div>
+        <div class="graph-footer"><span id="graph-summary"></span><span id="center-label" hidden>Centered on <strong id="center-name"></strong></span></div>
         </div>
         <p id="layout-warning" class="layout-warning" hidden>Some marriages span generations, so those spouses cannot all share a row.</p>
       </section>
