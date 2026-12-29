@@ -150,6 +150,20 @@ test('upgrading existing members preserves maiden names while gender is unspecif
   }
   assert.equal((await update({ name: 'Existing', birth_order: '' })).status, 200);
   assert.equal((await getMember()).birth_order, null);
+
+  const headers = { 'Content-Type': 'application/json' };
+  const relative = await fetch(`${base}/api/members`, { method: 'POST', headers, body: JSON.stringify({ name: 'Adopted child', connection: { type: 'child', person_id: 1, adopted: true } }) });
+  assert.equal(relative.status, 201);
+  const getLink = async () => (await (await fetch(`${base}/api/tree`)).json()).relationships.at(-1);
+  const link = await getLink();
+  assert.equal(link.adopted, 1);
+  const save = body => fetch(`${base}/api/relationships/${link.id}`, { method: 'PUT', headers, body: JSON.stringify({ type: 'parent', person1_id: link.person1_id, person2_id: link.person2_id, ...body }) });
+  assert.equal((await save({})).status, 200);
+  assert.equal((await getLink()).adopted, 1);
+  assert.equal((await save({ adopted: 'yes' })).status, 400);
+  assert.equal((await save({ type: 'marriage', adopted: true })).status, 400);
+  assert.equal((await save({ adopted: false })).status, 200);
+  assert.equal((await getLink()).adopted, 0);
 });
 
 test('member photos can be added, preserved, replaced and removed', async t => {
