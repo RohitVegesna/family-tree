@@ -1,6 +1,37 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { branchSegments, descendantsOf, familyLayout, focusIds, foldedIds, overviewFolds, parentBranches, shownIds, sidewaysSegments } from '../public/layout.js';
+import { branchSegments, descendantsOf, familyLayout, familyOf, focusIds, foldedIds, overviewFolds, parentBranches, shownIds, sidewaysSegments, startingFamilies } from '../public/layout.js';
+
+const parentOf = (parent, child, adopted = 0) => ({ type: 'parent', person1_id: parent, person2_id: child, adopted });
+const married = (first, second, date = null) => ({ type: 'marriage', person1_id: first, person2_id: second, marriage_date: date });
+// 1+2 have children 4 (born second) and 3; 3+5 have an adopted child 6. 7 is the parent of 5.
+const household = [
+  { id: 1, gender: 'male' }, { id: 2, gender: 'female' }, { id: 3, gender: 'male', birth_order: 1 },
+  { id: 4, gender: 'female', birth_order: 2 }, { id: 5, gender: 'female' }, { id: 6 }, { id: 7, gender: 'male' }
+];
+const householdLinks = [
+  married(2, 1, '1970-01-01'), parentOf(2, 4), parentOf(1, 4), parentOf(2, 3), parentOf(1, 3),
+  married(3, 5), parentOf(3, 6, 1), parentOf(5, 6, 1), parentOf(7, 5)
+];
+const ids = people => people.map(person => person.member?.id ?? person.id);
+
+test('gathers one person\'s parents, spouses, siblings, children and family line', () => {
+  const family = familyOf(household, householdLinks, 3);
+  assert.deepEqual(ids(family.lineage), [1, 3]);
+  assert.deepEqual(ids(family.parents), [1, 2]);
+  assert.deepEqual(ids(family.spouses), [5]);
+  assert.deepEqual(ids(family.siblings), [3, 4]);
+  assert.deepEqual(ids(family.children), [6]);
+  assert.equal(family.children[0].adopted, true);
+  assert.deepEqual(ids(family.children[0].otherParents), [5]);
+  assert.equal(familyOf(household, householdLinks, 1).spouses[0].marriageDate, '1970-01-01');
+  assert.deepEqual(ids(familyOf(household, householdLinks, 6).lineage), [1, 3, 6]);
+});
+
+test('starts from the oldest couples without listing partners who married in', () => {
+  const families = startingFamilies(household, householdLinks);
+  assert.deepEqual(families.map(({ couple, descendants }) => [ids(couple), descendants]), [[[1, 2], 3], [[7], 2]]);
+});
 
 test('places married parents together above their children and grandchildren deterministically', () => {
   const members = Array.from({ length: 7 }, (_, index) => ({ id: index + 1 }));
