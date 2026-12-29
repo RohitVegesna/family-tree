@@ -2,7 +2,7 @@ import { familyOf, startingFamilies } from './layout.js';
 
 function years(member) {
   const born = member.birth_date?.slice(0, 4);
-  if (member.vital_status !== 'deceased') return born ? `b. ${born}` : '';
+  if (member.vital_status !== 'deceased') return born ? `Born ${born}` : '';
   const died = member.death_date?.slice(0, 4);
   return born || died ? `${born || '?'} – ${died || '?'}` : 'Deceased';
 }
