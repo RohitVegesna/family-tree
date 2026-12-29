@@ -12,7 +12,6 @@ let centeredId = null;
 let initialLoad = true;
 let network;
 let toastTimer;
-let relativeToId = null;
 let signedIn = false;
 let darkTheme = false;
 const graphPhotos = new Map();
@@ -277,6 +276,7 @@ function renderGraph() {
       if (onBranch) return;
       const previous = members.find(member => member.id === selectedId);
       selectedId = null;
+      $('#center-label').hidden = true;
       descendants.clear();
       network.unselectAll();
       nodes.update(graphNode(previous, layout.positions.get(previous.id), selectedId, darkTheme));
@@ -288,6 +288,7 @@ function renderGraph() {
   });
   $('#layout-warning').hidden = !layout.marriageConflict;
   $('#graph-summary').textContent = `Showing ${shown.length} of ${members.length} ${members.length === 1 ? 'person' : 'people'}`;
+  $('#center-label').hidden = !selectedId;
   $('#center-name').textContent = members.find(member => member.id === centeredId)?.name || 'no one';
 }
 
@@ -349,36 +350,17 @@ function renderDetails() {
   }
   heading.append(name);
   container.append(heading);
-  const fields = element('dl', 'details-fields');
   const details = [
     ['GENDER', member.gender ? member.gender[0].toUpperCase() + member.gender.slice(1) : 'Not specified'],
     ['LIFE STATUS', member.vital_status ? member.vital_status[0].toUpperCase() + member.vital_status.slice(1) : 'Unknown'],
     ['DATE OF BIRTH', dateText(member.birth_date)],
-    ['LIVES IN', member.location || 'Not added']
+    ['LIVES IN', member.location || 'Not added'],
+    ['CONTACT NUMBER', member.contact_number || 'Not added']
   ];
   if (member.gender === 'female') details.push(["MOTHER'S MAIDEN NAME", member.mothers_maiden_name || 'Not added']);
-  details.push(['LAST UPDATED', dateText(member.updated_at)]);
-  for (const [label, value] of details) {
-    const row = element('div', 'detail-field');
-    row.append(element('dt', '', label), element('dd', '', value));
-    fields.append(row);
-  }
-  container.append(fields);
-  if (signedIn) {
-    const memberActions = element('div', 'member-actions');
-    memberActions.append(actionButton('Edit details', () => openMember(member)), actionButton('Delete member', () => deleteMember(member), 'danger'));
-    container.append(memberActions);
-  }
-  const connected = relationships.filter(relation => relation.person1_id === member.id || relation.person2_id === member.id);
-  const connectionHeading = element('div', 'connections-heading');
-  connectionHeading.append(element('h3', '', 'Connections'), element('span', 'small-count', String(connected.length)));
-  container.append(connectionHeading);
-  if (!connected.length) container.append(element('p', 'empty-list', signedIn ? 'No connections yet. Add one to grow your tree.' : 'No connections yet.'));
-  for (const relation of connected) {
-    const otherId = relation.person1_id === member.id ? relation.person2_id : relation.person1_id;
-    const other = members.find(person => person.id === otherId);
-    if (!other) continue;
-    const label = relation.type === 'marriage' ? 'Married to' : relation.person1_id === member.id ? 'Parent of' : 'Child of';
+  container.append(detailsSection('Personal details', detailFields(details)));
+  const connected = connectionsFor(member);
+  const rows = connected.map(({ relation, other, label }) => {
     const row = element('div', 'connection-row');
     const text = element('div', 'connection-text');
     text.append(element('span', '', label), actionButton(other.name, () => selectPerson(other.id)));
@@ -389,8 +371,45 @@ function renderDetails() {
       actions.append(actionButton('Edit', () => openRelationship(relation)), actionButton('Remove', () => deleteRelationship(relation), 'danger'));
       row.append(actions);
     }
-    container.append(row);
+    return row;
+  });
+  if (!rows.length) rows.push(element('p', 'empty-list', signedIn ? 'No connections yet. Add one to grow your tree.' : 'No connections yet.'));
+  const relationshipSection = detailsSection('Relationships', ...rows);
+  relationshipSection.querySelector('h3').append(element('span', 'small-count', String(connected.length)));
+  container.append(relationshipSection, detailsSection('Other', detailFields([['LAST UPDATED', dateText(member.updated_at)]])));
+  if (signedIn) {
+    const memberActions = element('div', 'member-actions');
+    memberActions.append(actionButton('Edit details', () => openMember(member)), actionButton('Delete member', () => deleteMember(member), 'danger'));
+    container.append(memberActions);
   }
+}
+
+function detailsSection(title, ...content) {
+  const section = element('section', 'details-section');
+  section.append(element('h3', '', title), ...content);
+  return section;
+}
+
+function detailFields(details) {
+  const fields = element('dl', 'details-fields');
+  for (const [label, value] of details) {
+    const row = element('div', 'detail-field');
+    row.append(element('dt', '', label), element('dd', '', value));
+    fields.append(row);
+  }
+  return fields;
+}
+
+function connectionsFor(member) {
+  return relationships
+    .filter(relation => relation.person1_id === member.id || relation.person2_id === member.id)
+    .map(relation => {
+      const isFirst = relation.person1_id === member.id;
+      const other = members.find(person => person.id === (isFirst ? relation.person2_id : relation.person1_id));
+      const label = relation.type === 'marriage' ? 'Married to' : isFirst ? 'Parent of' : 'Child of';
+      return { relation, other, label };
+    })
+    .filter(connection => connection.other);
 }
 
 function render() {
@@ -408,9 +427,17 @@ function updateMaidenNameVisibility() {
 }
 
 function updateRelativeFields() {
-  const enabled = relativeToId !== null;
+  const relativeId = memberForm.elements.relative_person_id.value;
+  const enabled = relativeId !== '';
   const marriage = enabled && memberForm.elements.relative_type.value === 'marriage';
   const child = enabled && memberForm.elements.relative_type.value === 'child';
+  const secondParent = memberForm.elements.second_parent_id;
+  const previous = secondParent.value;
+  secondParent.replaceChildren(new Option('Not selected', ''));
+  for (const person of members) {
+    if (String(person.id) !== relativeId) secondParent.add(new Option(person.name, person.id));
+  }
+  if (previous !== relativeId) secondParent.value = previous;
   $('#relative-type-label').hidden = !enabled;
   memberForm.elements.relative_type.disabled = !enabled;
   $('#second-parent-label').hidden = !child;
@@ -421,17 +448,25 @@ function updateRelativeFields() {
 
 function openMember(member = null, relative = null) {
   memberForm.reset();
-  relativeToId = relative?.id ?? null;
   $('#member-error').textContent = '';
   $('#member-dialog-title').textContent = member ? 'Edit family member' : relative ? 'Add a relative' : 'Add a family member';
-  $('#relative-name').textContent = relative?.name ?? '';
   $('#photo-remove-label').hidden = !member?.has_photo;
-  const secondParent = memberForm.elements.second_parent_id;
-  secondParent.replaceChildren(new Option('Not selected', ''));
-  for (const person of members) {
-    if (person.id !== relativeToId) secondParent.add(new Option(person.name, person.id));
+  const canConnect = !member && members.length > 0;
+  const relativePerson = memberForm.elements.relative_person_id;
+  relativePerson.replaceChildren(new Option('No connection yet', ''));
+  if (canConnect) for (const person of members) relativePerson.add(new Option(person.name, person.id));
+  relativePerson.value = relative?.id ?? '';
+  relativePerson.disabled = !canConnect;
+  $('#relative-person-label').hidden = !canConnect;
+  const connections = $('#member-connections');
+  connections.replaceChildren();
+  if (!canConnect) {
+    const existing = member ? connectionsFor(member) : [];
+    for (const { other, label } of existing) connections.append(element('p', 'form-connection', `${label} ${other.name}`));
+    connections.append(element('p', 'empty-list', existing.length ? 'Edit or remove these from the member’s details.'
+      : member ? 'No connections yet.' : 'Connections can be added once there is another family member.'));
   }
-  for (const key of ['id', 'name', 'gender', 'vital_status', 'birth_date', 'location', 'mothers_maiden_name']) memberForm.elements[key].value = member?.[key] ?? '';
+  for (const key of ['id', 'name', 'gender', 'vital_status', 'birth_date', 'location', 'contact_number', 'mothers_maiden_name']) memberForm.elements[key].value = member?.[key] ?? '';
   updateMaidenNameVisibility();
   updateRelativeFields();
   $('#member-dialog').showModal();
@@ -484,10 +519,11 @@ memberForm.addEventListener('submit', async event => {
   delete values.photo_file;
   const removePhoto = values.remove_photo === 'on';
   delete values.remove_photo;
-  if (relativeToId !== null) {
-    values.connection = { type: values.relative_type, person_id: relativeToId, marriage_date: values.relative_marriage_date || '' };
+  if (values.relative_person_id) {
+    values.connection = { type: values.relative_type, person_id: Number(values.relative_person_id), marriage_date: values.relative_marriage_date || '' };
     if (values.second_parent_id) values.connection.second_parent_id = Number(values.second_parent_id);
   }
+  delete values.relative_person_id;
   delete values.relative_type;
   delete values.relative_marriage_date;
   delete values.second_parent_id;
@@ -579,7 +615,24 @@ $('#graph-edit').addEventListener('click', () => {
   const member = members.find(person => person.id === selectedId);
   if (member) openMember(member);
 });
+function setFullscreen(active) {
+  if (document.body.classList.contains('graph-fullscreen') === active) return;
+  document.body.classList.toggle('graph-fullscreen', active);
+  $('#fullscreen').textContent = active ? 'Exit full screen' : 'Full screen';
+  $('#fullscreen').setAttribute('aria-pressed', String(active));
+  // The whole page goes fullscreen so dialogs and toasts stay visible; CSS alone covers browsers without the API.
+  if (active) document.documentElement.requestFullscreen?.().catch(error => console.warn('Fullscreen unavailable:', error));
+  else if (document.fullscreenElement) document.exitFullscreen();
+  setTimeout(() => network?.fit({ animation: true }), 300);
+}
+
+$('#fullscreen').addEventListener('click', () => setFullscreen(!document.body.classList.contains('graph-fullscreen')));
+document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement) setFullscreen(false); });
+document.addEventListener('keydown', event => {
+  if (event.key === 'Escape' && !document.querySelector('dialog[open]')) setFullscreen(false);
+});
 $('#graph-view').addEventListener('click', () => {
+  setFullscreen(false);
   const details = $('#member-details');
   details.scrollIntoView({ behavior: 'smooth', block: 'start' });
   details.focus({ preventScroll: true });
@@ -595,13 +648,13 @@ for (const [id, factor] of [['#zoom-in', 1.3], ['#zoom-out', 1 / 1.3]]) {
 $('#fit').addEventListener('click', () => network?.fit({ animation: true }));
 memberForm.elements.gender.addEventListener('change', updateMaidenNameVisibility);
 memberForm.elements.photo_file.addEventListener('change', () => { memberForm.elements.remove_photo.checked = false; });
+memberForm.elements.relative_person_id.addEventListener('change', updateRelativeFields);
 memberForm.elements.relative_type.addEventListener('change', updateRelativeFields);
 relationshipForm.elements.type.addEventListener('change', updateRelationshipLabels);
 document.querySelectorAll('[data-close]').forEach(button => button.addEventListener('click', () => $(`#${button.dataset.close}`).close()));
 try { applyTheme(localStorage.getItem('family-tree-theme') === 'dark'); }
 catch (error) { console.warn('Could not load theme preference:', error); notify('Theme preference could not be loaded.'); }
 request('/api/session').then(session => {
-  $('#access-label').textContent = session.hosted ? 'Public read-only access' : 'Local workspace';
   $('#storage-label').textContent = session.hosted ? 'Stored in the cloud' : 'Stored locally on this device';
   setSignedIn(session.authenticated);
 }).catch(error => notify(`Could not check sign-in status: ${error.message}`));
