@@ -119,6 +119,16 @@ test('upgrading existing members preserves maiden names while gender is unspecif
   assert.equal(member.mothers_maiden_name, 'Saved maiden');
   assert.equal((await update({ name: 'Existing', gender: 'female', mothers_maiden_name: '' })).status, 200);
   assert.equal((await getMember()).mothers_maiden_name, null);
+
+  assert.equal(member.contact_number, null);
+  assert.equal((await update({ name: 'Existing', contact_number: ' +91 (987) 654-3210 ' })).status, 200);
+  assert.equal((await update({ name: 'Existing' })).status, 200);
+  assert.equal((await getMember()).contact_number, '+91 (987) 654-3210');
+  for (const contact_number of ['call me', '---', '1'.repeat(31)]) {
+    assert.equal((await update({ name: 'Existing', contact_number })).status, 400);
+  }
+  assert.equal((await update({ name: 'Existing', contact_number: '' })).status, 200);
+  assert.equal((await getMember()).contact_number, null);
 });
 
 test('member photos can be added, preserved, replaced and removed', async t => {

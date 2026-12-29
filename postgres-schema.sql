@@ -10,7 +10,8 @@ CREATE TABLE IF NOT EXISTS members (
   gender TEXT CHECK (gender IN ('female', 'male', 'other')),
   vital_status TEXT CHECK (vital_status IN ('alive', 'deceased')),
   photo BYTEA,
-  photo_type TEXT
+  photo_type TEXT,
+  contact_number TEXT
 );
 
 CREATE TABLE IF NOT EXISTS relationships (
