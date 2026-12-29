@@ -25,12 +25,12 @@
         <div class="tree-toolbar">
           <h1 id="tree-title">Family tree <span id="member-count" class="count">0 people</span></h1>
           <div class="search-wrap"><span aria-hidden="true">⌕</span><input id="search" type="search" placeholder="Find a person in the graph..." autocomplete="off" aria-label="Find a person in the graph" aria-controls="search-results"><div id="search-results" class="search-results" aria-live="polite" hidden></div></div>
-          <label class="depth-label" for="depth">Show <select id="depth"><option value="1">1 connection away</option><option value="2">2 connections away</option><option value="3" selected>3 connections away</option><option value="all">Everyone</option><optgroup label="Selected person's"><option value="descendants">Descendants</option><option value="ancestors">Ancestors</option></optgroup></select></label>
+          <label class="depth-label" for="depth">Show <select id="depth"><option value="1">1 connection away</option><option value="2">2 connections away</option><option value="3">3 connections away</option><option value="all" selected>Everyone</option><optgroup label="Selected person's"><option value="descendants">Descendants</option><option value="ancestors">Ancestors</option></optgroup></select></label>
           <button class="icon-button" id="zoom-out" title="Zoom out" aria-label="Zoom out">−</button>
           <button class="icon-button" id="zoom-in" title="Zoom in" aria-label="Zoom in">+</button>
           <button class="icon-button fit-button" id="fit" title="Fit graph to screen" aria-label="Fit graph to screen">⛶</button>
+          <button class="button primary" id="next-generation" type="button" hidden>Next generation ↓</button>
           <button class="button secondary" id="collapse-all" type="button">Collapse all</button>
-
           <button class="button secondary" id="fullscreen" type="button" aria-pressed="false">Full screen</button>
           <button class="button secondary" id="add-relationship" hidden><span class="plus">+</span> Add connection</button>
         </div>
