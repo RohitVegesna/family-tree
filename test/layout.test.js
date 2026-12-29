@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { branchSegments, descendantsOf, familyLayout, focusIds, foldedIds, overviewFolds, parentBranches } from '../public/layout.js';
+import { branchSegments, descendantsOf, familyLayout, focusIds, foldedIds, overviewFolds, parentBranches, shownIds } from '../public/layout.js';
 
 test('places married parents together above their children and grandchildren deterministically', () => {
   const members = Array.from({ length: 7 }, (_, index) => ({ id: index + 1 }));
@@ -106,13 +106,32 @@ test('collapsing a second spouse leaves the other marriage\'s children visible',
   assert.deepEqual([...foldedIds(relationships, 3)], [5]);
 });
 
-test('the overview collapses one person per couple below the top generation', () => {
+test('generations open one at a time, with spouses and in-laws in step', () => {
+  const parent = (person1_id, person2_id) => ({ type: 'parent', person1_id, person2_id });
+  const marriage = (person1_id, person2_id) => ({ type: 'marriage', person1_id, person2_id });
+  // 1+2 -> 3 -> 5 (marries 4, daughter of 8+9) -> 6
+  const relationships = [marriage(1, 2), parent(1, 3), parent(3, 5), marriage(5, 4), marriage(8, 9), parent(8, 4), parent(5, 6)];
+  const members = [1, 2, 3, 4, 5, 6, 8, 9].map(id => ({ id }));
+  const { positions } = familyLayout(members, relationships);
+  const folds = overviewFolds(relationships, members.map(member => member.id));
+  const shown = target => [...shownIds(relationships, positions, folds, target)].sort((a, b) => a - b);
+  const openVisible = () => shown().forEach(id => folds.delete(id));
+  assert.deepEqual(shown(), [1, 2]);
+  assert.deepEqual(shown(8), [1, 2, 8, 9]);
+  openVisible();
+  assert.deepEqual(shown(), [1, 2, 3]);
+  openVisible();
+  assert.deepEqual(shown(), [1, 2, 3, 4, 5, 8, 9]);
+  openVisible();
+  assert.deepEqual(shown(), [1, 2, 3, 4, 5, 6, 8, 9]);
+});
+
+test('the overview collapses every family once', () => {
   const parent = (person1_id, person2_id) => ({ type: 'parent', person1_id, person2_id });
   const marriage = (person1_id, person2_id) => ({ type: 'marriage', person1_id, person2_id });
   // 1 -> 2 (marries 3) -> 4 (marries 5) -> 6, and 1 -> 7, who has no children
   const relationships = [parent(1, 2), parent(1, 7), marriage(3, 2), parent(2, 4), marriage(4, 5), parent(4, 6)];
-  const positions = new Map([[1, 0], [2, 1], [3, 1], [7, 1], [4, 2], [5, 2], [6, 3]].map(([id, y]) => [id, { x: 0, y }]));
-  assert.deepEqual([...overviewFolds(relationships, positions)].sort((a, b) => a - b), [2, 4]);
+  assert.deepEqual([...overviewFolds(relationships, [1, 2, 3, 4, 5, 6, 7])].sort((a, b) => a - b), [1, 2, 4]);
 });
 
 test('draws birth and adoptive parents of a child as separate branches', () => {
