@@ -46,7 +46,12 @@ export function familyLayout(members, relationships) {
         if (indegree.get(child) === 0) queue.push(child);
       }
     }
-    return visited === keys.length ? { group, levels } : null;
+    if (visited !== keys.length) return null;
+    // Pull ancestors down to sit directly above their children, so lines don't cross a generation.
+    for (const id of queue.reverse()) {
+      if (children.get(id).size) levels.set(id, Math.min(...[...children.get(id)].map(child => levels.get(child))) - 1);
+    }
+    return { group, levels };
   }
 
   const groupedRanks = ranks(true);
@@ -66,10 +71,30 @@ export function familyLayout(members, relationships) {
   }
   const positions = new Map();
   const parents = new Map(ids.map(id => [id, []]));
+  const childrenOf = new Map(ids.map(id => [id, []]));
   for (const relation of relationships) {
     if (relation.type === 'parent' && present.has(relation.person1_id) && present.has(relation.person2_id)) {
       parents.get(relation.person2_id).push(relation.person1_id);
+      childrenOf.get(relation.person1_id).push(relation.person2_id);
     }
+  }
+  // Places a couple without recorded parents beside their child's in-laws, on their child's side.
+  function besideInLaws(row) {
+    const ordered = row.filter(entry => entry.parentCenter !== Infinity);
+    for (const entry of row.filter(entry => entry.parentCenter === Infinity)) {
+      let index = ordered.length;
+      search: for (const child of entry.people.flatMap(id => childrenOf.get(id))) {
+        const couple = groups.get(result.group(child));
+        for (const partner of couple) {
+          const anchor = ordered.findIndex(other => other.people.some(id => parents.get(partner).includes(id)));
+          if (partner === child || anchor < 0) continue;
+          index = couple.indexOf(child) < couple.indexOf(partner) ? anchor : anchor + 1;
+          break search;
+        }
+      }
+      ordered.splice(index, 0, entry);
+    }
+    return ordered;
   }
   for (const level of [...rows.keys()].sort((a, b) => a - b)) {
     const row = rows.get(level);
@@ -86,7 +111,7 @@ export function familyLayout(members, relationships) {
     row.sort((a, b) => a.parentCenter - b.parentCenter || a.group - b.group);
     const total = row.reduce((sum, entry) => sum + entry.people.length, 0);
     let index = 0;
-    for (const entry of row) {
+    for (const entry of besideInLaws(row)) {
       for (const id of entry.people) {
         positions.set(id, { x: (index++ - (total - 1) / 2) * 240, y: level * 155 });
       }
