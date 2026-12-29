@@ -31,6 +31,7 @@
           <button class="icon-button fit-button" id="fit" title="Fit graph to screen" aria-label="Fit graph to screen">⛶</button>
           <button class="button primary" id="next-generation" type="button" hidden>Next generation ↓</button>
           <button class="button secondary" id="collapse-all" type="button">Collapse all</button>
+          <button class="button secondary" id="orientation" type="button" aria-pressed="false">Left to right view</button>
           <button class="button secondary" id="fullscreen" type="button" aria-pressed="false">Full screen</button>
           <button class="button secondary" id="add-relationship" hidden><span class="plus">+</span> Add connection</button>
         </div>
@@ -46,7 +47,7 @@
             <button type="button" class="graph-add" id="graph-collapse" title="Collapse branch" aria-label="Collapse branch" aria-pressed="false" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4l5 5 5-5M7 20l5-5 5 5M4 12h16"></path></svg></button>
             <button type="button" class="graph-add" id="graph-view" title="View details" aria-label="View details"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12z"></path><circle cx="12" cy="12" r="3"></circle></svg></button>
           </div>
-          <div class="graph-tip"><span>✥</span> Drag to explore <i></i> Scroll to zoom</div>
+          <div class="graph-tip"><span>✥</span> Drag to explore <i></i> <span id="scroll-tip">Scroll to zoom</span></div>
         </div>
         <div class="graph-info">
         <div class="legend" aria-label="Graph legend">
