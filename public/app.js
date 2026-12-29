@@ -381,6 +381,8 @@ function renderDetails() {
     ['GENDER', member.gender ? member.gender[0].toUpperCase() + member.gender.slice(1) : 'Not specified'],
     ['LIFE STATUS', member.vital_status ? member.vital_status[0].toUpperCase() + member.vital_status.slice(1) : 'Unknown'],
     ['DATE OF BIRTH', dateText(member.birth_date)],
+    ...(member.vital_status === 'deceased' ? [['DIED ON', dateText(member.death_date)]] : []),
+    ['GOTHRAM', member.gothram || 'Not added'],
     ['LIVES IN', member.location || 'Not added'],
     ['CONTACT NUMBER', member.contact_number || 'Not added']
   ];
@@ -445,6 +447,12 @@ function render() {
   renderPeople();
   renderGraph();
   renderDetails();
+}
+
+function updateDeathDateVisibility() {
+  const deceased = memberForm.elements.vital_status.value === 'deceased';
+  $('#death-date-label').hidden = !deceased;
+  memberForm.elements.death_date.disabled = !deceased;
 }
 
 function updateMaidenNameVisibility() {
@@ -569,7 +577,8 @@ function openMember(member = null, relative = null) {
     connections.append(element('p', 'empty-list', existing.length ? 'Edit or remove these from the member’s details.'
       : member ? 'No connections yet.' : 'Connections can be added once there is another family member.'));
   }
-  for (const key of ['id', 'name', 'gender', 'vital_status', 'birth_date', 'location', 'contact_number', 'mothers_maiden_name']) memberForm.elements[key].value = member?.[key] ?? '';
+  for (const key of ['id', 'name', 'gender', 'vital_status', 'birth_date', 'location',   'contact_number', 'mothers_maiden_name', 'death_date', 'gothram']) memberForm.elements[key].value = member?.[key] ?? '';
+    updateDeathDateVisibility();
   updateMaidenNameVisibility();
   updateRelativeFields();
   $('#member-dialog').showModal();
@@ -776,6 +785,7 @@ for (const [id, factor] of [['#zoom-in', 1.3], ['#zoom-out', 1 / 1.3]]) {
 }
 $('#fit').addEventListener('click', () => network?.fit({ animation: true }));
 memberForm.elements.gender.addEventListener('change', updateMaidenNameVisibility);
+memberForm.elements.vital_status.addEventListener('change', updateDeathDateVisibility);
 memberForm.elements.photo_file.addEventListener('change', () => { memberForm.elements.remove_photo.checked = false; });
 memberForm.elements.relative_person_id.addEventListener('change', updateRelativeFields);
 memberForm.elements.relative_type.addEventListener('change', updateRelativeFields);
