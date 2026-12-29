@@ -24,7 +24,7 @@
       <section class="tree-card" aria-labelledby="tree-title">
         <div class="tree-toolbar">
           <h1 id="tree-title">Family tree <span id="member-count" class="count">0 people</span></h1>
-          <label class="search-wrap"><span aria-hidden="true">⌕</span><input id="search" type="search" placeholder="Find a family member..." autocomplete="off" aria-label="Find a family member"></label>
+          <div class="search-wrap"><span aria-hidden="true">⌕</span><input id="search" type="search" placeholder="Find a person in the graph..." autocomplete="off" aria-label="Find a person in the graph" aria-controls="search-results"><div id="search-results" class="search-results" aria-live="polite" hidden></div></div>
           <label class="depth-label" for="depth">Show <select id="depth"><option value="1">1 connection away</option><option value="2">2 connections away</option><option value="3" selected>3 connections away</option><option value="all">Everyone</option></select></label>
           <button class="icon-button" id="zoom-out" title="Zoom out" aria-label="Zoom out">−</button>
           <button class="icon-button" id="zoom-in" title="Zoom in" aria-label="Zoom in">+</button>
@@ -59,6 +59,7 @@
         <section class="side-card people-card">
           <div class="side-heading"><div><div class="section-label">YOUR PEOPLE</div><h2>Family members</h2></div><span id="list-count" class="small-count">0</span></div>
           <p class="side-description">Select someone to see their details.</p>
+          <input id="list-search" class="list-search" type="search" placeholder="Filter by name..." autocomplete="off" aria-label="Filter family members by name" aria-controls="people-list">
           <div id="people-list" class="people-list"></div>
         </section>
         <section class="side-card details-card" id="member-details" aria-live="polite" tabindex="-1">
