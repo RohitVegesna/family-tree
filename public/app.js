@@ -594,6 +594,22 @@ function actionButton(label, callback, className = '') {
   return button;
 }
 
+function iconButton(label, path, callback, className = '') {
+  const button = element('button', `icon-action ${className}`);
+  button.type = 'button';
+  button.title = label;
+  button.setAttribute('aria-label', label);
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('aria-hidden', 'true');
+  const shape = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  shape.setAttribute('d', path);
+  svg.append(shape);
+  button.append(svg);
+  button.addEventListener('click', callback);
+  return button;
+}
+
 function renderDetails() {
   const container = $('#details');
   container.replaceChildren();
@@ -659,7 +675,10 @@ function renderDetails() {
     row.append(text);
     if (signedIn) {
       const actions = element('div', 'connection-actions');
-      actions.append(actionButton('Edit', () => openRelationship(relation)), actionButton('Remove', () => deleteRelationship(relation), 'danger'));
+      actions.append(
+        iconButton(`Edit relationship with ${other.name}`, 'M4 20l4-.8L19 8.2a2.1 2.1 0 0 0-3-3L5 16.2 4 20zm10.5-13.5l3 3', () => openRelationship(relation)),
+        iconButton(`Remove relationship with ${other.name}`, 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5', () => deleteRelationship(relation), 'danger')
+      );
       row.append(actions);
     }
     return row;
