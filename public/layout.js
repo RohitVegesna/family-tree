@@ -266,6 +266,56 @@ export function parentBranches(relationships, positions) {
   return [...branches.values()];
 }
 
+// A descendants view includes spouses, but not the spouses' own parents or other families.
+export function focusIds(relationships, personId, mode) {
+  const downward = mode === 'descendants';
+  const ids = new Set([personId]);
+  for (const id of ids) {
+    for (const relation of relationships) {
+      if (relation.type !== 'parent') continue;
+      if (downward && relation.person1_id === id) ids.add(relation.person2_id);
+      if (!downward && relation.person2_id === id) ids.add(relation.person1_id);
+    }
+  }
+  if (downward) {
+    const family = new Set(ids);
+    for (const relation of relationships) {
+      if (relation.type !== 'marriage') continue;
+      if (family.has(relation.person1_id)) ids.add(relation.person2_id);
+      if (family.has(relation.person2_id)) ids.add(relation.person1_id);
+    }
+  }
+  return ids;
+}
+
+// The people hidden when this person's family is collapsed into their card.
+export function foldedIds(relationships, personId) {
+  const parentLinks = relationships.filter(relation => relation.type === 'parent');
+  const spousesOf = id => relationships
+    .filter(relation => relation.type === 'marriage' && (relation.person1_id === id || relation.person2_id === id))
+    .map(relation => relation.person1_id === id ? relation.person2_id : relation.person1_id);
+  const parentsOf = id => parentLinks.filter(relation => relation.person2_id === id).map(relation => relation.person1_id);
+  const childrenOf = id => parentLinks.filter(relation => relation.person1_id === id).map(relation => relation.person2_id);
+  const partners = spousesOf(personId);
+  const hidden = new Set(childrenOf(personId));
+  for (const partner of partners) {
+    const others = spousesOf(partner).filter(id => id !== personId);
+    // Children from the partner's other marriage belong to that family.
+    for (const child of childrenOf(partner)) {
+      if (!parentsOf(child).some(id => others.includes(id))) hidden.add(child);
+    }
+  }
+  for (const id of hidden) childrenOf(id).forEach(child => hidden.add(child));
+  // Married-in partners fold away too, unless their own parents are in the tree.
+  for (const id of [...hidden]) {
+    for (const spouse of spousesOf(id)) {
+      if (spouse !== personId && !partners.includes(spouse) && !parentsOf(spouse).length
+        && spousesOf(spouse).every(other => hidden.has(other))) hidden.add(spouse);
+    }
+  }
+  return hidden;
+}
+
 export function descendantsOf(selectedId, relationships, positions) {
   if (!positions.has(selectedId)) return new Set();
   const children = new Map();
