@@ -1,14 +1,22 @@
 import { familyOf, startingFamilies } from './layout.js';
 
-function years(member) {
+function lifeDates(member, dateText) {
   const born = member.birth_date?.slice(0, 4);
-  if (member.vital_status !== 'deceased') return born ? `Born ${born}` : '';
+  if (member.vital_status !== 'deceased') return born ? `Born ${dateText(member.birth_date)}` : '';
   const died = member.death_date?.slice(0, 4);
   return born || died ? `${born || '?'} – ${died || '?'}` : 'Deceased';
 }
 
 const names = people => people.map(person => person.name).join(', ');
 const count = (number, one, many) => `${number} ${number === 1 ? one : many}`;
+
+function closeContactMenus(keep) {
+  for (const menu of document.querySelectorAll('.contact-menu[open]')) if (!menu.contains(keep)) menu.open = false;
+}
+if (globalThis.document) {
+  document.addEventListener('click', event => closeContactMenus(event.target));
+  document.addEventListener('keydown', event => { if (event.key === 'Escape') closeContactMenus(); });
+}
 
 // Draws one family at a time, so names stay readable on any screen without zooming.
 export function renderFamily(container, { members, relationships, selectedId, signedIn, element, avatar, dateText, open, actions }) {
@@ -20,7 +28,7 @@ export function renderFamily(container, { members, relationships, selectedId, si
     button.type = 'button';
     const info = element('span', 'family-card-info');
     info.append(element('strong', '', member.name));
-    for (const note of [years(member), ...notes]) if (note) info.append(element('small', '', note));
+    for (const note of [lifeDates(member, dateText), ...notes]) if (note) info.append(element('small', '', note));
     button.append(avatar(member), info);
     button.addEventListener('click', () => open(member.id));
     return button;
@@ -85,31 +93,46 @@ export function renderFamily(container, { members, relationships, selectedId, si
   heading.tabIndex = -1;
   const summary = element('div', 'family-focus-info');
   summary.append(heading);
-  const facts = [years(person), person.location, person.gothram && `Gothram: ${person.gothram}`];
-  for (const fact of facts) if (fact) summary.append(element('p', '', fact));
+  for (const fact of [lifeDates(person, dateText), person.location]) if (fact) summary.append(element('p', '', fact));
   const top = element('div', 'family-focus-top');
   top.append(avatar(person, true), summary);
-  const tools = element('div', 'family-tools');
+  if (person.gothram) {
+    const gothram = element('dl', 'family-gothram');
+    gothram.append(element('dt', '', 'Gothram'), element('dd', '', person.gothram));
+    top.append(gothram);
+  }
+  const reach = element('div', 'family-tool-group');
   if (person.contact_number) {
-    const call = element('a', 'button secondary', 'Call');
+    const call = element('a', '', 'Call');
     call.href = `tel:${person.contact_number.replace(/[^0-9+]/g, '')}`;
-    tools.append(call);
     // WhatsApp links only work with the country code.
     if (person.contact_number.trim().startsWith('+')) {
-      const chat = element('a', 'button secondary', 'WhatsApp');
+      const chat = element('a', '', 'WhatsApp');
       chat.href = `https://wa.me/${person.contact_number.replace(/\D/g, '')}`;
       chat.target = '_blank';
       chat.rel = 'noopener noreferrer';
-      tools.append(chat);
+      const menu = element('details', 'contact-menu');
+      const options = element('div', 'add-options');
+      options.append(call, chat);
+      options.addEventListener('click', () => { menu.open = false; });
+      menu.append(element('summary', 'button secondary', 'Contact ▾'), options);
+      reach.append(menu);
+    } else {
+      call.className = 'button secondary';
+      reach.append(call);
     }
   }
-  tools.append(button('All details', 'button secondary', actions.details));
+  reach.append(button('All details', 'button secondary', actions.details));
+  const tools = element('div', 'family-tools');
+  tools.append(reach);
   if (signedIn) {
-    tools.append(
-      button('+ Add relative', 'button primary', () => actions.add(person)),
+    const manage = element('div', 'family-tool-group family-manage');
+    manage.append(
+      button('Edit', 'button secondary', () => actions.edit(person)),
       button('Link existing', 'button secondary', actions.connect),
-      button('Edit', 'button secondary', () => actions.edit(person))
+      button('+ Add relative', 'button primary', () => actions.add(person))
     );
+    tools.append(manage);
   }
   focus.append(top, tools);
   couple.append(focus);
