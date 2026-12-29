@@ -1,5 +1,6 @@
 import { branchSegments, compareSiblings, descendantsOf, familyLayout, focusIds, foldedIds, overviewFolds, parentBranches, shownIds, sidewaysSegments } from './layout.js';
 import { graphNode } from './graph-node.js';
+import { renderFamily } from './family-view.js';
 
 const $ = selector => document.querySelector(selector);
 const memberForm = $('#member-form');
@@ -17,6 +18,7 @@ const collapsed = new Set();
 let treeFolds = [];
 let openable = [];
 let sideways = false;
+let view = 'family';
 let initialLoad = true;
 let network;
 let toastTimer;
@@ -50,6 +52,7 @@ function setSignedIn(value) {
   for (const selector of ['#add-menu', '#graph-add', '#graph-connect', '#graph-edit']) $(selector).hidden = !value;
   $('#auth-button').textContent = value ? 'Sign out' : 'Sign in';
   renderDetails();
+  renderFamilyView();
   if (network) positionGraphAddButton();
 }
 
@@ -409,7 +412,54 @@ function marriageEdge(relation, highlighted) {
   };
 }
 
+function showDetails() {
+  setFullscreen(false);
+  const details = $('#member-details');
+  details.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  details.focus({ preventScroll: true });
+}
+
+function renderFamilyView() {
+  if (view !== 'family' || initialLoad) return;
+  renderFamily($('#family-view'), {
+    members, relationships, selectedId, signedIn, element, avatar, dateText,
+    open: openFamily,
+    actions: { add: member => openMember(null, member), connect: () => openRelationship(), edit: openMember, details: showDetails }
+  });
+}
+
+function openFamily(id) {
+  if (id === null) {
+    selectedId = null;
+    render();
+  } else selectPerson(id);
+  $('#family-view .family-title')?.focus({ preventScroll: true });
+  const card = $('#tree-card');
+  if (card.getBoundingClientRect().top < 0) card.scrollIntoView({ block: 'start' });
+}
+
+function applyView(value) {
+  view = value;
+  $('#tree-card').dataset.view = view;
+  for (const name of ['family', 'tree']) $(`#view-${name}`).setAttribute('aria-pressed', String(view === name));
+  if (view === 'family') setFullscreen(false);
+}
+
+function chooseView(value) {
+  applyView(value);
+  centeredId = selectedId ?? centeredId;
+  render();
+  try { localStorage.setItem('family-tree-view', view); }
+  catch (error) { console.warn('Could not save view preference:', error); notify('View preference could not be saved.'); }
+}
+
 function renderGraph() {
+  // A hidden graph has no size to draw into, so it is built when the full tree is opened.
+  if (view !== 'tree') {
+    network?.destroy();
+    network = null;
+    return;
+  }
   const ids = visibleIds();
   const { badges, canFold } = applyFolds(ids);
   let badgeAreas = [];
@@ -658,6 +708,7 @@ function render() {
   $('#member-count').textContent = `${members.length} ${members.length === 1 ? 'person' : 'people'}`;
   $('#list-count').textContent = String(members.length);
   renderPeople();
+  renderFamilyView();
   renderGraph();
   renderDetails();
 }
@@ -987,12 +1038,8 @@ document.addEventListener('fullscreenchange', () => { if (!document.fullscreenEl
 document.addEventListener('keydown', event => {
   if (event.key === 'Escape' && !document.querySelector('dialog[open]')) setFullscreen(false);
 });
-$('#graph-view').addEventListener('click', () => {
-  setFullscreen(false);
-  const details = $('#member-details');
-  details.scrollIntoView({ behavior: 'smooth', block: 'start' });
-  details.focus({ preventScroll: true });
-});
+$('#graph-view').addEventListener('click', showDetails);
+for (const name of ['family', 'tree']) $(`#view-${name}`).addEventListener('click', () => chooseView(name));
 $('#list-search').addEventListener('input', renderPeople);
 $('#search').addEventListener('input', renderSearchResults);
 $('#search').addEventListener('focus', renderSearchResults);
@@ -1070,6 +1117,8 @@ try { applyTheme(localStorage.getItem('family-tree-theme') === 'dark'); }
 catch (error) { console.warn('Could not load theme preference:', error); notify('Theme preference could not be loaded.'); }
 try { applyOrientation(localStorage.getItem('family-tree-layout') === 'sideways'); }
 catch (error) { console.warn('Could not load layout preference:', error); notify('Layout preference could not be loaded.'); }
+try { applyView(localStorage.getItem('family-tree-view') === 'tree' ? 'tree' : 'family'); }
+catch (error) { console.warn('Could not load view preference:', error); notify('View preference could not be loaded.'); }
 request('/api/session').then(session => {
   $('#storage-label').textContent = session.hosted ? 'Stored in the cloud' : 'Stored locally on this device';
   setSignedIn(session.authenticated);
