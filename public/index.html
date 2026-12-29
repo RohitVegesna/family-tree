@@ -96,6 +96,7 @@
         <label>Life status <span class="optional">Optional</span><select name="vital_status"><option value="">Unknown</option><option value="alive">Alive</option><option value="deceased">Deceased</option></select></label>
         <label>Date of birth <span class="optional">Optional</span><input name="birth_date" type="date"></label>
         <label id="death-date-label" hidden>Died on <span class="optional">Optional</span><input name="death_date" type="date" disabled></label>
+        <label>Birth order among siblings <span class="optional">Optional · 1 = eldest</span><input name="birth_order" type="number" min="1" max="50" step="1"></label>
         <label>Gothram <span class="optional">Optional</span><input name="gothram" maxlength="150"></label>
         <label>Place they live <span class="optional">Optional</span><input name="location" maxlength="150" placeholder="City, country"></label>
         <label class="wide">Contact number <span class="optional">Optional · visible to all visitors</span><input name="contact_number" type="tel" maxlength="30" pattern="(?=.*[0-9])[0-9+\(\) .\-]+" title="Use digits, spaces, +, -, ( ) or dots" placeholder="e.g. +91 98765 43210"></label>
