@@ -129,6 +129,18 @@ test('upgrading existing members preserves maiden names while gender is unspecif
   }
   assert.equal((await update({ name: 'Existing', contact_number: '' })).status, 200);
   assert.equal((await getMember()).contact_number, null);
+
+  const deceased = { name: 'Existing', birth_date: '1950-05-01', vital_status: 'deceased' };
+  assert.equal((await update({ ...deceased, death_date: '2001-02-03', gothram: ' Kashyapa ' })).status, 200);
+  assert.equal((await update(deceased)).status, 200);
+  member = await getMember();
+  assert.equal(member.death_date, '2001-02-03');
+  assert.equal(member.gothram, 'Kashyapa');
+  assert.equal((await update({ ...deceased, death_date: '1949-12-31' })).status, 400);
+  assert.equal((await update({ ...deceased, death_date: '2001-02-30' })).status, 400);
+  assert.equal((await update({ ...deceased, vital_status: 'alive', death_date: '2001-02-03' })).status, 400);
+  assert.equal((await update({ name: 'Existing', vital_status: 'alive' })).status, 200);
+  assert.equal((await getMember()).death_date, null);
 });
 
 test('member photos can be added, preserved, replaced and removed', async t => {

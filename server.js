@@ -72,12 +72,21 @@ export function createApp(databasePath = join(root, 'data', 'family.sqlite'), ad
       COMMIT;
     `);
   }
+  if (db.prepare('PRAGMA user_version').get().user_version === 5) {
+    db.exec(`
+      BEGIN;
+      ALTER TABLE members ADD COLUMN death_date TEXT;
+      ALTER TABLE members ADD COLUMN gothram TEXT;
+      PRAGMA user_version = 6;
+      COMMIT;
+    `);
+  }
   return createServerWithStorage(sqliteStorage(db), adminAuth);
 }
 
 export function createServerWithStorage(db, adminAuth, production = false) {
   const listMembers = () => db.all(`
-    SELECT id, name, birth_date, location, mothers_maiden_name,     updated_at, gender, vital_status, contact_number,
+    SELECT id, name, birth_date, location, mothers_maiden_name,     updated_at,     gender, vital_status, contact_number, death_date, gothram,
       CASE WHEN photo IS NOT NULL THEN 1 ELSE 0 END AS has_photo
     FROM members ORDER BY LOWER(name), id
   `);
@@ -158,12 +167,20 @@ export function createServerWithStorage(db, adminAuth, production = false) {
     if (gender !== 'female' && maiden) throw fail(400, "Mother's maiden name is only available for female members.");
     const contact = clean(body.contact_number);
     if (contact && !/^(?=.*\d)[\d+() .-]{1,30}$/.test(contact)) throw fail(400, 'Enter a valid contact number of up to 30 characters.');
-    const existing = existingId ? await storage.get('SELECT mothers_maiden_name, vital_status, contact_number, photo, photo_type FROM members WHERE id = ?', existingId) : null;
+    const deathDate = clean(body.death_date);
+    if (!validDate(deathDate)) throw fail(400, 'Enter a valid date of death.');
+    const gothram = clean(body.gothram);
+    if (gothram.length > 150) throw fail(400, 'Fields must be 150 characters or fewer.');
+    const existing = existingId ? await storage.get('SELECT mothers_maiden_name, vital_status, contact_number, death_date, gothram, photo, photo_type FROM members WHERE id = ?', existingId) : null;
     const savedContact = body.contact_number === undefined ? existing?.contact_number ?? null : contact || null;
     const savedMaiden = gender === 'female' ? maiden || null : existing?.mothers_maiden_name ?? null;
     const savedStatus = body.vital_status === undefined ? existing?.vital_status ?? null : status || null;
     const photo = body.photo === undefined ? { data: existing?.photo ?? null, type: existing?.photo_type ?? null } : validatePhoto(body.photo);
-    return [name, birthDate || null, location || null, gender || null, savedMaiden, savedStatus, savedContact, photo.data, photo.type];
+    if (deathDate && savedStatus !== 'deceased') throw fail(400, 'A date of death can only be added for deceased members.');
+    const savedDeathDate = savedStatus !== 'deceased' ? null : body.death_date === undefined ? existing?.death_date ?? null : deathDate || null;
+    if (birthDate && savedDeathDate && savedDeathDate < birthDate) throw fail(400, 'The date of death cannot be before the date of birth.');
+    const savedGothram = body.gothram === undefined ? existing?.gothram ?? null : gothram || null;
+    return [name, birthDate || null, location || null, gender || null, savedMaiden, savedStatus, savedContact, savedDeathDate, savedGothram, photo.data, photo.type];
   };
   const validateRelationship = async (storage, body, existingId = null) => {
     let { type, person1_id: first, person2_id: second } = body;
@@ -298,9 +315,9 @@ export function createServerWithStorage(db, adminAuth, production = false) {
         if (resource === 'members') {
           const values = [...await validateMember(storage, body, id), today()];
           if (id && body.connection !== undefined) throw fail(400, 'A connection can only be included when adding a member.');
-          if (id) await storage.run('UPDATE members SET name = ?, birth_date = ?, location = ?, gender = ?, mothers_maiden_name = ?, vital_status = ?, contact_number = ?, photo = ?, photo_type = ?, updated_at = ? WHERE id = ?', ...values, id);
+          if (id) await storage.run('UPDATE members SET name = ?, birth_date = ?, location = ?, gender = ?, mothers_maiden_name = ?, vital_status = ?, contact_number = ?, death_date = ?, gothram = ?, photo = ?, photo_type = ?, updated_at = ? WHERE id = ?', ...values, id);
           else {
-            savedId = Number((await storage.get('INSERT INTO members (name, birth_date, location, gender, mothers_maiden_name, vital_status, contact_number, photo, photo_type, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id', ...values)).id);
+            savedId = Number((await storage.get('INSERT INTO members (name, birth_date, location, gender, mothers_maiden_name, vital_status, contact_number, death_date, gothram, photo, photo_type, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id', ...values)).id);
             if (body.connection !== undefined) {
               const connection = body.connection;
               if (!connection || typeof connection !== 'object' || !['parent', 'child', 'marriage'].includes(connection.type)) {

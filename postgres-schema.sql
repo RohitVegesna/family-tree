@@ -11,7 +11,9 @@ CREATE TABLE IF NOT EXISTS members (
   vital_status TEXT CHECK (vital_status IN ('alive', 'deceased')),
   photo BYTEA,
   photo_type TEXT,
-  contact_number TEXT
+  contact_number TEXT,
+  death_date TEXT,
+  gothram TEXT
 );
 
 CREATE TABLE IF NOT EXISTS relationships (
