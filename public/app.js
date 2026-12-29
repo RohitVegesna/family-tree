@@ -1,4 +1,4 @@
-import { branchSegments, compareSiblings, descendantsOf, familyLayout, parentBranches } from './layout.js';
+import { branchSegments, compareSiblings, descendantsOf, familyLayout, focusIds, foldedIds, parentBranches } from './layout.js';
 import { graphNode } from './graph-node.js';
 
 const $ = selector => document.querySelector(selector);
@@ -9,6 +9,9 @@ let members = [];
 let relationships = [];
 let selectedId = null;
 let centeredId = null;
+let focus = null;
+let lastDepth = '3';
+const collapsed = new Set();
 let initialLoad = true;
 let network;
 let toastTimer;
@@ -202,7 +205,33 @@ function renderPeople() {
   }
 }
 
+function setFocus(mode, id) {
+  focus = { mode, id };
+  $('#depth').value = mode;
+  selectedId = id;
+  centeredId = id;
+  render();
+}
+
+function clearFocus() {
+  focus = null;
+  $('#depth').value = lastDepth;
+}
+
+function toggleFocus(mode) {
+  if (focus?.mode === mode && focus.id === selectedId) {
+    clearFocus();
+    renderGraph();
+  } else setFocus(mode, selectedId);
+}
+
 function visibleIds() {
+  if (focus) {
+    const ids = focusIds(relationships, focus.id, focus.mode);
+    // Choosing someone outside the focused view returns to the normal tree.
+    if (members.some(member => member.id === focus.id) && (selectedId === null || ids.has(selectedId))) return ids;
+    clearFocus();
+  }
   if ($('#depth').value === 'all') return new Set(members.map(member => member.id));
   const ids = new Set(centeredId ? [centeredId] : []);
   let frontier = [...ids];
@@ -223,6 +252,67 @@ function visibleIds() {
   return ids;
 }
 
+function coupleOf(id) {
+  return [id, ...relationships.filter(relation => relation.type === 'marriage' && (relation.person1_id === id || relation.person2_id === id))
+    .map(relation => relation.person1_id === id ? relation.person2_id : relation.person1_id)];
+}
+
+// Removes collapsed families from the view and returns the badge count for each collapsed card.
+function applyFolds(ids) {
+  const badges = new Map();
+  const canFold = new Set();
+  // Ancestor views only go upward, so there is nothing to fold.
+  if (focus?.mode === 'ancestors') return { badges, canFold };
+  const scope = focus ? relationships.filter(relation => ids.has(relation.person1_id) && ids.has(relation.person2_id)) : relationships;
+  const target = selectedId ?? centeredId;
+  const hidden = new Set();
+  for (const id of collapsed) {
+    if (!ids.has(id)) continue;
+    const folded = foldedIds(scope, id);
+    // Choosing a hidden person expands their branch.
+    if (folded.has(target)) collapsed.delete(id);
+    else if (folded.size) {
+      badges.set(id, folded.size);
+      folded.forEach(person => hidden.add(person));
+    }
+  }
+  hidden.forEach(id => ids.delete(id));
+  if (selectedId && (foldedIds(scope, selectedId).size || coupleOf(selectedId).some(id => collapsed.has(id)))) canFold.add(selectedId);
+  return { badges, canFold };
+}
+
+function toggleCollapse() {
+  const folded = coupleOf(selectedId).filter(id => collapsed.has(id));
+  if (folded.length) folded.forEach(id => collapsed.delete(id));
+  else collapsed.add(selectedId);
+  centeredId = selectedId;
+  renderGraph();
+}
+
+function drawFoldBadges(context, badges) {
+  const areas = [];
+  context.save();
+  context.font = 'bold 12px Arial';
+  context.textAlign = 'center';
+  context.textBaseline = 'middle';
+  for (const [id, count] of badges) {
+    const box = network.getBoundingBox(id);
+    if (!box) continue;
+    const label = `+${count}`;
+    const width = Math.max(24, context.measureText(label).width + 12);
+    const area = { id, left: box.right - graphCornerRadius - width / 2, top: box.top + graphCornerRadius - 11, width, height: 22 };
+    context.fillStyle = darkTheme ? '#92d8a4' : '#436a50';
+    context.beginPath();
+    context.roundRect(area.left, area.top, area.width, area.height, 11);
+    context.fill();
+    context.fillStyle = darkTheme ? '#1b2620' : '#fff';
+    context.fillText(label, area.left + width / 2, area.top + 11.5);
+    areas.push(area);
+  }
+  context.restore();
+  return areas;
+}
+
 function marriageEdge(relation, highlighted) {
   const color = highlighted ? (darkTheme ? '#92d8a4' : '#397b4e') : (darkTheme ? '#e5b78e' : '#d5a77f');
   return {
@@ -239,6 +329,8 @@ function marriageEdge(relation, highlighted) {
 
 function renderGraph() {
   const ids = visibleIds();
+  const { badges, canFold } = applyFolds(ids);
+  let badgeAreas = [];
   const shown = members.filter(member => ids.has(member.id));
   const layout = familyLayout(shown, relationships);
   const visibleRelationships = relationships.filter(relation => ids.has(relation.person1_id) && ids.has(relation.person2_id));
@@ -286,10 +378,16 @@ function renderGraph() {
   });
   network.on('afterDrawing', context => {
     drawGraphPhotos(context, shown);
+    badgeAreas = drawFoldBadges(context, badges);
     positionGraphAddButton();
   });
   network.on('click', params => {
-    if (params.nodes.length && params.nodes[0] !== selectedId) selectPerson(params.nodes[0]);
+    const { x, y } = params.pointer.canvas;
+    const badge = badgeAreas.find(area => x >= area.left && x <= area.left + area.width && y >= area.top && y <= area.top + area.height);
+    if (badge) {
+      collapsed.delete(badge.id);
+      selectPerson(badge.id);
+    } else if (params.nodes.length && params.nodes[0] !== selectedId) selectPerson(params.nodes[0]);
     else if (!params.nodes.length && !params.edges.length && selectedId !== null) {
       const boxes = new Map(shown.map(member => [member.id, network.getBoundingBox(member.id)]));
       const point = params.pointer.canvas;
@@ -312,15 +410,31 @@ function renderGraph() {
       network.redraw();
     }
   });
+  const isCollapsed = Boolean(selectedId) && coupleOf(selectedId).some(id => collapsed.has(id));
+  const collapseButton = $('#graph-collapse');
+  collapseButton.hidden = !canFold.has(selectedId);
+  collapseButton.title = isCollapsed ? 'Expand branch' : 'Collapse branch';
+  collapseButton.setAttribute('aria-label', collapseButton.title);
+  collapseButton.setAttribute('aria-pressed', String(isCollapsed));
+  $('#expand-all').hidden = !badges.size;
   $('#layout-warning').hidden = !layout.marriageConflict;
   $('#graph-summary').textContent = `Showing ${shown.length} of ${members.length} ${members.length === 1 ? 'person' : 'people'}`;
-  $('#center-label').hidden = !selectedId;
+  $('#center-label').hidden = !selectedId || Boolean(focus);
   $('#center-name').textContent = members.find(member => member.id === centeredId)?.name || 'no one';
+  $('#focus-bar').hidden = !focus;
+  if (focus) {
+    const title = focus.mode === 'descendants' ? 'Descendants' : 'Ancestors';
+    const name = members.find(member => member.id === focus.id).name;
+    $('#focus-text').textContent = `${title} of ${name} · ${shown.length} ${shown.length === 1 ? 'person' : 'people'}`;
+  }
 }
 
 function positionGraphAddButton() {
   const actions = $('#graph-actions');
   if (!selectedId) { actions.hidden = true; return; }
+  for (const mode of ['descendants', 'ancestors']) {
+    $(`#graph-${mode}`).setAttribute('aria-pressed', String(focus?.mode === mode && focus.id === selectedId));
+  }
   const box = network.getBoundingBox(selectedId);
   const position = network.canvasToDOM({ x: (box.left + box.right) / 2, y: box.bottom });
   const graph = $('#network');
@@ -790,7 +904,32 @@ $('.search-wrap').addEventListener('keydown', event => {
     options[0].click();
   }
 });
-$('#depth').addEventListener('change', renderGraph);
+$('#depth').addEventListener('change', () => {
+  const value = $('#depth').value;
+  if (value === 'descendants' || value === 'ancestors') {
+    const id = selectedId ?? focus?.id;
+    if (id) setFocus(value, id);
+    else {
+      $('#depth').value = lastDepth;
+      notify('Select a person first.');
+    }
+    return;
+  }
+  lastDepth = value;
+  focus = null;
+  renderGraph();
+});
+$('#focus-exit').addEventListener('click', () => {
+  clearFocus();
+  centeredId = selectedId ?? centeredId;
+  renderGraph();
+});
+for (const mode of ['descendants', 'ancestors']) $(`#graph-${mode}`).addEventListener('click', () => toggleFocus(mode));
+$('#graph-collapse').addEventListener('click', toggleCollapse);
+$('#expand-all').addEventListener('click', () => {
+  collapsed.clear();
+  renderGraph();
+});
 for (const [id, factor] of [['#zoom-in', 1.3], ['#zoom-out', 1 / 1.3]]) {
   $(id).addEventListener('click', () => {
     if (network) network.moveTo({ scale: Math.max(0.1, Math.min(3, network.getScale() * factor)), animation: true });
