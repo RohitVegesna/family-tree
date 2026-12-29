@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { branchSegments, descendantsOf, familyLayout, focusIds, foldedIds, overviewFolds, parentBranches, shownIds } from '../public/layout.js';
+import { branchSegments, descendantsOf, familyLayout, focusIds, foldedIds, overviewFolds, parentBranches, shownIds, sidewaysSegments } from '../public/layout.js';
 
 test('places married parents together above their children and grandchildren deterministically', () => {
   const members = Array.from({ length: 7 }, (_, index) => ({ id: index + 1 }));
@@ -124,6 +124,17 @@ test('generations open one at a time, with spouses and in-laws in step', () => {
   assert.deepEqual(shown(), [1, 2, 3, 4, 5, 8, 9]);
   openVisible();
   assert.deepEqual(shown(), [1, 2, 3, 4, 5, 6, 8, 9]);
+});
+
+test('a left-to-right tree turns the branch lines on their side', () => {
+  const positions = new Map([[1, { x: 0, y: 0 }], [2, { x: 0, y: 280 }]]);
+  const boxes = new Map([[1, { left: -40, right: 40, top: -20, bottom: 20 }], [2, { left: 240, right: 320, top: -20, bottom: 20 }]]);
+  const branch = { parents: [1], children: [2], laneFraction: 0.5 };
+  assert.deepEqual(sidewaysSegments(branch, boxes, positions), [
+    { x1: 40, y1: 0, x2: 140, y2: 0 },
+    { x1: 140, y1: 0, x2: 140, y2: 0 },
+    { x1: 140, y1: 0, x2: 240, y2: 0 }
+  ]);
 });
 
 test('the overview collapses every family once', () => {
