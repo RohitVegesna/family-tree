@@ -14,7 +14,13 @@
     <div class="brand"><span class="brand-mark" aria-hidden="true">✳</span><div><strong>Our Family Tree</strong><span>A place for your people</span></div></div>
     <div class="topbar-actions">
       <button class="icon-button theme-toggle" id="theme-toggle" type="button" aria-label="Switch to dark theme" title="Switch to dark theme">◐</button>
-      <button class="button primary" id="add-member" hidden><span class="plus">+</span> Add family member</button>
+      <div class="add-menu" id="add-menu" hidden>
+        <button class="button primary" id="add-button" type="button" aria-expanded="false" aria-controls="add-options"><span class="plus">+</span> Add <span aria-hidden="true">▾</span></button>
+        <div class="add-options" id="add-options" hidden>
+          <button type="button" id="add-member">Family member</button>
+          <button type="button" id="add-relationship">Connection</button>
+        </div>
+      </div>
       <button class="button secondary" id="auth-button" type="button">Sign in</button>
     </div>
   </header>
@@ -26,14 +32,9 @@
           <h1 id="tree-title">Family tree <span id="member-count" class="count">0 people</span></h1>
           <div class="search-wrap"><span aria-hidden="true">⌕</span><input id="search" type="search" placeholder="Find a person in the graph..." autocomplete="off" aria-label="Find a person in the graph" aria-controls="search-results"><div id="search-results" class="search-results" aria-live="polite" hidden></div></div>
           <label class="depth-label" for="depth">Show <select id="depth"><option value="1">1 connection away</option><option value="2">2 connections away</option><option value="3">3 connections away</option><option value="all" selected>Everyone</option><optgroup label="Selected person's"><option value="descendants">Descendants</option><option value="ancestors">Ancestors</option></optgroup></select></label>
-          <button class="icon-button" id="zoom-out" title="Zoom out" aria-label="Zoom out">−</button>
-          <button class="icon-button" id="zoom-in" title="Zoom in" aria-label="Zoom in">+</button>
-          <button class="icon-button fit-button" id="fit" title="Fit graph to screen" aria-label="Fit graph to screen">⛶</button>
           <button class="button primary" id="next-generation" type="button" hidden>Next generation ↓</button>
           <button class="button secondary" id="collapse-all" type="button">Collapse all</button>
-          <button class="button secondary" id="orientation" type="button" aria-pressed="false">Left to right view</button>
-          <button class="button secondary" id="fullscreen" type="button" aria-pressed="false">Full screen</button>
-          <button class="button secondary" id="add-relationship" hidden><span class="plus">+</span> Add connection</button>
+
         </div>
         <div class="focus-bar" id="focus-bar" hidden><strong id="focus-text" role="status"></strong><button type="button" class="text-button" id="focus-exit">Back to family tree</button></div>
         <div class="graph-shell">
@@ -46,6 +47,15 @@
             <button type="button" class="graph-add" id="graph-ancestors" title="View ancestors" aria-label="View ancestors" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h6v5H3zM15 3h6v5h-6zM9 16h6v5H9zM6 8v4h12V8M12 12v4"></path></svg></button>
             <button type="button" class="graph-add" id="graph-collapse" title="Collapse branch" aria-label="Collapse branch" aria-pressed="false" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4l5 5 5-5M7 20l5-5 5 5M4 12h16"></path></svg></button>
             <button type="button" class="graph-add" id="graph-view" title="View details" aria-label="View details"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12z"></path><circle cx="12" cy="12" r="3"></circle></svg></button>
+          </div>
+          <div class="view-controls">
+            <button class="button secondary" id="orientation" type="button" aria-pressed="false">Left to right view</button>
+            <button class="button secondary" id="fullscreen" type="button" aria-pressed="false">Full screen</button>
+          </div>
+          <div class="zoom-controls">
+            <button class="icon-button" id="zoom-in" type="button" title="Zoom in" aria-label="Zoom in">+</button>
+            <button class="icon-button" id="zoom-out" type="button" title="Zoom out" aria-label="Zoom out">−</button>
+            <button class="icon-button fit-button" id="fit" type="button" title="Fit graph to screen" aria-label="Fit graph to screen">⛶</button>
           </div>
           <div class="graph-tip"><span>✥</span> Drag to explore <i></i> <span id="scroll-tip">Scroll to zoom</span></div>
         </div>
