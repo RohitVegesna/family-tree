@@ -27,15 +27,17 @@
   <main>
     <p class="tagline"><strong>Every family has a story.</strong> Bring your family together, one connection at a time.</p>
     <div class="workspace">
-      <section class="tree-card" aria-labelledby="tree-title">
+      <section class="tree-card" id="tree-card" data-view="family" aria-labelledby="tree-title">
         <div class="tree-toolbar">
           <h1 id="tree-title">Family tree <span id="member-count" class="count">0 people</span></h1>
-          <div class="search-wrap"><span aria-hidden="true">⌕</span><input id="search" type="search" placeholder="Find a person in the graph..." autocomplete="off" aria-label="Find a person in the graph" aria-controls="search-results"><div id="search-results" class="search-results" aria-live="polite" hidden></div></div>
+          <div class="view-tabs" role="group" aria-label="Choose view"><button type="button" id="view-family" aria-pressed="true">Family</button><button type="button" id="view-tree" aria-pressed="false">Full tree</button></div>
+          <div class="search-wrap"><span aria-hidden="true">⌕</span><input id="search" type="search" placeholder="Find a person..." autocomplete="off" aria-label="Find a person" aria-controls="search-results"><div id="search-results" class="search-results" aria-live="polite" hidden></div></div>
           <label class="depth-label" for="depth">Show <select id="depth"><option value="1">1 connection away</option><option value="2">2 connections away</option><option value="3">3 connections away</option><option value="all" selected>Everyone</option><optgroup label="Selected person's"><option value="descendants">Descendants</option><option value="ancestors">Ancestors</option></optgroup></select></label>
           <button class="button primary" id="next-generation" type="button" hidden>Next generation ↓</button>
           <button class="button secondary" id="collapse-all" type="button">Collapse all</button>
 
         </div>
+        <div class="family-view" id="family-view"></div>
         <div class="focus-bar" id="focus-bar" hidden><strong id="focus-text" role="status"></strong><button type="button" class="text-button" id="focus-exit">Back to family tree</button></div>
         <div class="graph-shell">
           <div id="network" role="application" aria-label="Interactive family relationship graph. Select a person from the list to view their details."></div>

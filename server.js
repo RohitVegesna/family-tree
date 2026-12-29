@@ -237,6 +237,7 @@ export function createServerWithStorage(db, adminAuth, production = false) {
     '/app.js': ['public/app.js', 'text/javascript; charset=utf-8'],
     '/graph-node.js': ['public/graph-node.js', 'text/javascript; charset=utf-8'],
     '/layout.js': ['public/layout.js', 'text/javascript; charset=utf-8'],
+    '/family-view.js': ['public/family-view.js', 'text/javascript; charset=utf-8'],
     '/vis-network.min.js': ['node_modules/vis-network/standalone/umd/vis-network.min.js', 'text/javascript; charset=utf-8']
   };
 

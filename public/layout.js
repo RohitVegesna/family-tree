@@ -314,6 +314,64 @@ function familyChildren(relationships, personId) {
   return children;
 }
 
+// One person's immediate family, plus the line of ancestors leading down to them.
+export function familyOf(members, relationships, personId) {
+  const { spousesOf, parentsOf, childrenOf } = relatives(relationships);
+  const byId = new Map(members.map(member => [member.id, member]));
+  const people = ids => [...new Set(ids)].map(id => byId.get(id)).filter(Boolean);
+  const adopted = (parents, child) => relationships.some(relation => relation.type === 'parent'
+    && relation.adopted && parents.includes(relation.person1_id) && relation.person2_id === child);
+  const spouseIds = spousesOf(personId);
+  const depths = new Map();
+  function depth(id) {
+    if (!depths.has(id)) depths.set(id, Math.max(0, ...parentsOf(id).map(parent => depth(parent) + 1)));
+    return depths.get(id);
+  }
+  // Follows the longest recorded line upwards, preferring the father when both reach equally far.
+  const elder = id => people(parentsOf(id))
+    .sort((a, b) => depth(b.id) - depth(a.id) || (b.gender === 'male') - (a.gender === 'male'))[0];
+  const lineage = [];
+  for (let member = byId.get(personId); member; member = elder(member.id)) lineage.unshift(member);
+  return {
+    lineage,
+    parents: people(parentsOf(personId))
+      .sort((a, b) => (b.gender === 'male') - (a.gender === 'male'))
+      .map(member => ({ member, adopted: adopted([member.id], personId) })),
+    spouses: people(spouseIds).map(member => ({
+      member,
+      marriageDate: relationships.find(relation => relation.type === 'marriage'
+        && [relation.person1_id, relation.person2_id].includes(personId)
+        && [relation.person1_id, relation.person2_id].includes(member.id))?.marriage_date || null
+    })),
+    siblings: people([personId, ...parentsOf(personId).flatMap(childrenOf)]).sort(compareSiblings),
+    children: people(familyChildren(relationships, personId)).sort(compareSiblings).map(member => ({
+      member,
+      otherParents: people(parentsOf(member.id).filter(id => spouseIds.includes(id))),
+      adopted: adopted([personId, ...spouseIds], member.id)
+    }))
+  };
+}
+
+// The oldest recorded couples, largest family first. Partners who married in are left out.
+export function startingFamilies(members, relationships) {
+  const { spousesOf, parentsOf, childrenOf } = relatives(relationships);
+  const byId = new Map(members.map(member => [member.id, member]));
+  const covered = new Set();
+  const families = [];
+  for (const { id } of members) {
+    const couple = [id, ...spousesOf(id)].filter(person => byId.has(person));
+    if (covered.has(id) || couple.some(person => parentsOf(person).length)) continue;
+    couple.forEach(person => covered.add(person));
+    const descendants = new Set(couple.flatMap(childrenOf));
+    for (const person of descendants) childrenOf(person).forEach(child => descendants.add(child));
+    families.push({
+      couple: couple.map(person => byId.get(person)).sort((a, b) => (b.gender === 'male') - (a.gender === 'male')),
+      descendants: descendants.size
+    });
+  }
+  return families.sort((a, b) => b.descendants - a.descendants);
+}
+
 // The people hidden when this person's family is collapsed into their card.
 export function foldedIds(relationships, personId) {
   const { spousesOf, parentsOf, childrenOf } = relatives(relationships);
