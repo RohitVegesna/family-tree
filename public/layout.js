@@ -213,14 +213,16 @@ export function parentBranches(relationships, positions) {
       marriages.add([relation.person1_id, relation.person2_id].sort((a, b) => a - b).join(','));
     }
     if (relation.type !== 'parent' || !positions.has(relation.person1_id) || !positions.has(relation.person2_id)) continue;
-    if (!parentsByChild.has(relation.person2_id)) parentsByChild.set(relation.person2_id, new Set());
-    parentsByChild.get(relation.person2_id).add(relation.person1_id);
+    // Birth and adoptive parents of one child are drawn as separate branches.
+    const childKey = `${relation.person2_id}:${relation.adopted ? 1 : 0}`;
+    if (!parentsByChild.has(childKey)) parentsByChild.set(childKey, { child: relation.person2_id, adopted: Boolean(relation.adopted), parents: new Set() });
+    parentsByChild.get(childKey).parents.add(relation.person1_id);
   }
   const branches = new Map();
-  for (const [child, parents] of parentsByChild) {
+  for (const { child, adopted, parents } of parentsByChild.values()) {
     const parentIds = [...parents].sort((a, b) => a - b);
-    const key = `${parentIds.join(',')}:${positions.get(child).y}`;
-    if (!branches.has(key)) branches.set(key, { parents: parentIds, children: [] });
+    const key = `${parentIds.join(',')}:${positions.get(child).y}:${adopted}`;
+    if (!branches.has(key)) branches.set(key, { parents: parentIds, children: [], ...(adopted && { adopted }) });
     branches.get(key).children.push(child);
   }
   const rows = new Map();
