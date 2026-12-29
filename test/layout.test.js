@@ -26,6 +26,21 @@ test('places married parents together above their children and grandchildren det
   assert.deepEqual(familyLayout([...members].reverse(), relationships).positions, positions);
 });
 
+test('places in-law parents one generation above their child, on the matching side', () => {
+  // 1+2 -> 3+4 -> 8; 5+6 -> 7, who marries 8
+  const members = Array.from({ length: 8 }, (_, index) => ({ id: index + 1 }));
+  const couple = (a, b) => ({ type: 'marriage', person1_id: a, person2_id: b });
+  const childOf = (child, ...parents) => parents.map(id => ({ type: 'parent', person1_id: id, person2_id: child }));
+  const relationships = [
+    couple(1, 2), couple(3, 4), couple(5, 6), couple(7, 8),
+    ...childOf(3, 1, 2), ...childOf(8, 3, 4), ...childOf(7, 5, 6)
+  ];
+  const { positions } = familyLayout(members, relationships);
+  assert.equal(positions.get(5).y, positions.get(3).y);
+  assert.equal(positions.get(7).y - positions.get(5).y, 155);
+  assert.ok(positions.get(5).x < positions.get(3).x);
+});
+
 test('prioritizes parent generations when marriage groups conflict', () => {
   const members = [1, 2, 3].map(id => ({ id }));
   const relationships = [
